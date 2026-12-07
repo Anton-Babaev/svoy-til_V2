@@ -229,7 +229,11 @@ interface ApiService {
 
     @Multipart
     @POST("assistant/audio")
-    suspend fun audio(@Part file: MultipartBody.Part): AudioResponseDto
+    suspend fun audio(
+        @Part file: MultipartBody.Part,
+        // B-В1: continuation существующего диалога (иначе каждая фраза — новая сессия)
+        @Part("conversation_id") conversationId: okhttp3.RequestBody? = null,
+    ): AudioResponseDto
 
     @POST("assistant/tts")
     suspend fun tts(@Body body: TtsRequestDto): ResponseBody

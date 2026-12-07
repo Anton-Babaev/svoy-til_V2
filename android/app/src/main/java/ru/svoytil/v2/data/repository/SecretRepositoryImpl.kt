@@ -56,16 +56,31 @@ class SecretRepositoryImpl @Inject constructor(
     override suspend fun sync(): DomainResult<Unit> =
         apiCall {
             val page = api.listSecrets(limit = 100)
-            page.items.forEach { dto ->
+            for (dto in page.items) {
+                // B-В2: не затираем локальные неотправленные правки.
+                val localState = miscDao.secretSyncState(dto.id)
+                if (localState == SyncStates.PENDING_CREATE ||
+                    localState == SyncStates.PENDING_UPDATE ||
+                    localState == SyncStates.PENDING_DELETE
+                ) {
+                    continue
+                }
+                // Тянем полный шифрблок (GET /secrets/{id}) — иначе после
+                // переустановки секреты были бы пустышками с одним именем.
+                val detail = api.getSecret(dto.id)
                 miscDao.upsertSecret(
                     SecretEntity(
                         id = dto.id,
-                        ciphertext = "",
-                        iv = "",
-                        tag = "",
-                        kdfParamsJson = "{}",
+                        ciphertext = detail.ciphertext,
+                        iv = detail.iv,
+                        tag = detail.tag,
+                        kdfParamsJson = (detail.kdfParams as? JsonObject)
+                            .let { json.encodeToString(JsonObject.serializer(), it ?: JsonObject(emptyMap())) },
+                        algorithm = "AES-256-GCM",
+                        version = detail.version,
                         localLabel = dto.name,
-                        updatedAt = dto.updatedAt,
+                        createdAt = detail.createdAt,
+                        updatedAt = detail.updatedAt,
                     ),
                 )
             }

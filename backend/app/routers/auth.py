@@ -30,11 +30,16 @@ class DeviceOut(BaseModel):
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 async def register(body: RegisterRequest, request: Request, db: AsyncSession = Depends(get_db)):
-    # За прокси (nginx) request.client.host = 127.0.0.1 — берём реальный IP из X-Forwarded-For.
-    client_ip = (
-        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "unknown")
-    )
+    # За прокси (nginx) request.client.host = 127.0.0.1. nginx с
+    # $proxy_add_x_forwarded_for добавляет реальный IP в КОНЕЦ списка, поэтому
+    # берём последний элемент (B-В3: первый — подделывается клиентом).
+    forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+    if forwarded:
+        client_ip = forwarded.split(",")[-1].strip()
+    else:
+        client_ip = request.client.host if request.client else "unknown"
+    if not client_ip:
+        client_ip = request.client.host if request.client else "unknown"
     if not register_limiter.allow(client_ip, limit=5, window=60):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,

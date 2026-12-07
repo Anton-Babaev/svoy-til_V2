@@ -64,6 +64,10 @@ class AssistantForegroundService : Service() {
     private var recorder: AudioRecord? = null
     private var voskModel: Model? = null
 
+    /** B-В1: id активного диалога — голосовой ассистент помнит контекст между фразами. */
+    @Volatile
+    private var conversationId: String? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -170,7 +174,10 @@ class AssistantForegroundService : Service() {
                 "command.wav",
                 wav.toRequestBody("audio/wav".toMediaType()),
             )
-            val audioResp = api.audio(part)
+            // B-В1: продолжаем существующий диалог, чтобы ассистент помнил контекст.
+            val conversationPart = conversationId?.toRequestBody("text/plain".toMediaType())
+            val audioResp = api.audio(part, conversationPart)
+            conversationId = audioResp.conversationId
             val ttsResp = api.tts(TtsRequestDto(text = audioResp.reply))
             withContext(Dispatchers.IO) { playAudio(ttsResp.bytes()) }
         } catch (e: Exception) {

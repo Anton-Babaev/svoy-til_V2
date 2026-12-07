@@ -123,7 +123,15 @@ class ContactRepositoryImpl @Inject constructor(
                         DomainResult.Success(Unit)
                     }
                 }
-                is DomainResult.Error -> r
+                is DomainResult.Error -> {
+                    // 404 = бэкапа ещё нет — это нормальное состояние, а не ошибка синка.
+                    val cause = r.cause
+                    if (cause is retrofit2.HttpException && cause.code() == 404) {
+                        DomainResult.Success(Unit)
+                    } else {
+                        r
+                    }
+                }
             }
         }
 

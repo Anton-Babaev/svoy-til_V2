@@ -20,6 +20,10 @@ interface MiscDao {
     @Query("SELECT * FROM secrets WHERE id = :id LIMIT 1")
     fun observeSecret(id: String): Flow<SecretEntity?>
 
+    /** sync_state живого секрета; null — секрет удалён или отсутствует. */
+    @Query("SELECT sync_state FROM secrets WHERE id = :id AND deleted_at IS NULL LIMIT 1")
+    suspend fun secretSyncState(id: String): String?
+
     @Upsert
     suspend fun upsertSecret(secret: SecretEntity)
 

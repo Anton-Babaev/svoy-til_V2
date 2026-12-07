@@ -37,3 +37,5 @@ class SlidingWindowLimiter:
 register_limiter = SlidingWindowLimiter()
 # 30 команд ИИ-ассистента в минуту с одного устройства (защита бюджета LLM).
 command_limiter = SlidingWindowLimiter()
+# 20 вызовов платного SpeechKit (STT/TTS суммарно) в минуту с одного устройства (B-В4).
+speech_limiter = SlidingWindowLimiter()

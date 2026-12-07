@@ -126,3 +126,60 @@ async def test_transcribe_network_error_maps_to_speech_error(monkeypatch):
         assert "ошибка сети" in str(exc)
     else:
         raise AssertionError("ожидался SpeechError при сетевой ошибке")
+
+
+# --- B-В4: лимит на платный SpeechKit и лимит размера аудио ---
+
+
+async def test_audio_speech_rate_limited(client, device_headers, monkeypatch):
+    """20 вызовов в минуту на устройство; 21-й — 429 (SpeechKit — платный API)."""
+    from app.rate_limit import speech_limiter
+
+    speech_limiter.reset()
+
+    async def fake_transcribe(audio: bytes, mime: str = "audio/x-wav") -> str:
+        raise speech_mod.SpeechError("SpeechKit не настроен")
+
+    monkeypatch.setattr(speech_mod, "transcribe", fake_transcribe)
+    files = {"file": ("sample.wav", b"\x00\x01\x02\x03\x04", "audio/wav")}
+    for _ in range(20):
+        resp = await client.post("/api/v1/assistant/audio", headers=device_headers, files=files)
+        assert resp.status_code == 503, resp.text  # SpeechError, но вызов засчитан
+    resp = await client.post("/api/v1/assistant/audio", headers=device_headers, files=files)
+    assert resp.status_code == 429, resp.text
+    speech_limiter.reset()
+
+
+async def test_tts_speech_rate_limited(client, device_headers, monkeypatch):
+    from app.rate_limit import speech_limiter
+
+    speech_limiter.reset()
+
+    async def fake_synthesize(text: str, voice: str = "zahar") -> bytes:
+        raise speech_mod.SpeechError("SpeechKit не настроен")
+
+    monkeypatch.setattr(speech_mod, "synthesize", fake_synthesize)
+    for _ in range(20):
+        resp = await client.post(
+            "/api/v1/assistant/tts",
+            headers=device_headers,
+            json={"text": "привет"},
+        )
+        assert resp.status_code == 503, resp.text
+    resp = await client.post(
+        "/api/v1/assistant/tts",
+        headers=device_headers,
+        json={"text": "привет"},
+    )
+    assert resp.status_code == 429, resp.text
+    speech_limiter.reset()
+
+
+async def test_audio_too_large_rejected_413(client, device_headers, monkeypatch):
+    """B-В4: файл больше лимита → 413, не доходя до SpeechKit."""
+    import app.routers.assistant as assistant_mod
+
+    monkeypatch.setattr(assistant_mod, "MAX_AUDIO_BYTES", 10)
+    files = {"file": ("big.wav", b"\x00" * 11, "audio/wav")}
+    resp = await client.post("/api/v1/assistant/audio", headers=device_headers, files=files)
+    assert resp.status_code == 413, resp.text

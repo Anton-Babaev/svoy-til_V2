@@ -28,6 +28,9 @@ import ru.svoytil.v2.data.remote.dto.ContentMaterialUpdateDto
 import ru.svoytil.v2.data.remote.dto.MemoryEntryOutDto
 import ru.svoytil.v2.data.remote.dto.SyncAckRequestDto
 import ru.svoytil.v2.domain.model.DomainResult
+import ru.svoytil.v2.domain.repository.ContactRepository
+import ru.svoytil.v2.domain.repository.FileRepository
+import ru.svoytil.v2.domain.repository.SecretRepository
 import ru.svoytil.v2.domain.repository.SyncRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,12 +50,15 @@ class SyncRepositoryImpl @Inject constructor(
     private val contentDao: ContentDao,
     private val miscDao: MiscDao,
     private val json: Json,
+    private val secretRepository: SecretRepository,
+    private val fileRepository: FileRepository,
+    private val contactRepository: ContactRepository,
 ) : SyncRepository {
 
     private val pullableEntities = listOf("calendar", "content", "memory")
 
-    override suspend fun pullAll(): DomainResult<Unit> =
-        apiCall {
+    override suspend fun pullAll(): DomainResult<Unit> {
+        val cursorResult = apiCall {
             pullableEntities.forEach { entity ->
                 val state = syncDao.getSyncState(entity)
                 val resp = api.syncChanges(entity = entity, cursor = state?.cursor, limit = 100)
@@ -66,6 +72,17 @@ class SyncRepositoryImpl @Inject constructor(
                 }
             }
         }
+        if (cursorResult is DomainResult.Error) return cursorResult
+
+        // Полные pull'ы сущностей вне курсорного /sync (B-В2: секреты/документы/контакты).
+        val secrets = secretRepository.sync()
+        if (secrets is DomainResult.Error) return secrets
+        val files = fileRepository.sync()
+        if (files is DomainResult.Error) return files
+        val contacts = contactRepository.sync()
+        if (contacts is DomainResult.Error) return contacts
+        return DomainResult.Success(Unit)
+    }
 
     override suspend fun pushPending(): DomainResult<Unit> =
         runCatching {

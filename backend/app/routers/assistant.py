@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.deps import get_current_device
 from app.models import Conversation, Device, Message, MessageRole
-from app.rate_limit import command_limiter
+from app.rate_limit import command_limiter, speech_limiter
 from app.schemas import CommandRequest, CommandResponse
 from app.services import speech
 from app.services.agent import process_command
@@ -59,6 +59,11 @@ class AudioResponse(BaseModel):
 class TtsRequest(BaseModel):
     text: str
     voice: str = "zahar"
+
+
+# Максимальный размер аудиофайла для STT (B-В4: защита от OOM и злоупотреблений).
+MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 МБ
+SPEECH_LIMIT = 20                    # вызовов SpeechKit в минуту на устройство
 
 
 @router.post("/command", response_model=CommandResponse)
@@ -185,7 +190,18 @@ async def audio(
 
     `conversation_id` — продолжить существующий диалог (иначе создаётся новый).
     """
-    audio_bytes = await file.read()
+    # B-В4: SpeechKit — платный API; лимитируем вызовы до проверки файла.
+    if not speech_limiter.allow(device.id, limit=SPEECH_LIMIT, window=60):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Слишком много голосовых команд. Попробуйте позже"
+        )
+
+    audio_bytes = await file.read(MAX_AUDIO_BYTES + 1)
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Аудиофайл слишком большой (лимит {MAX_AUDIO_BYTES // (1024 * 1024)} МБ)",
+        )
     if not audio_bytes:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Пустой аудиофайл")
 
@@ -232,7 +248,11 @@ async def tts(
     device: Device = Depends(get_current_device),
 ) -> Response:
     """Синтез речи (SpeechKit TTS) → аудио mp3."""
-    del device
+    # B-В4: TTS — платный API, тот же лимит, что у STT.
+    if not speech_limiter.allow(device.id, limit=SPEECH_LIMIT, window=60):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Слишком много запросов синтеза. Попробуйте позже"
+        )
     try:
         audio_bytes = await speech.synthesize(req.text, req.voice)
     except speech.SpeechError as exc:
