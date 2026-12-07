@@ -1,8 +1,15 @@
 package ru.svoytil.v2.data.repository
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import retrofit2.HttpException
+import ru.svoytil.v2.data.local.SyncStates
 import ru.svoytil.v2.data.local.db.dao.CalendarDao
 import ru.svoytil.v2.data.local.db.dao.ContentDao
 import ru.svoytil.v2.data.local.db.dao.MiscDao
@@ -12,8 +19,12 @@ import ru.svoytil.v2.data.local.db.entity.ContentMaterialEntity
 import ru.svoytil.v2.data.local.db.entity.MemoryEntryEntity
 import ru.svoytil.v2.data.local.db.entity.SyncStateEntity
 import ru.svoytil.v2.data.remote.api.ApiService
+import ru.svoytil.v2.data.remote.dto.CalendarEventCreateDto
 import ru.svoytil.v2.data.remote.dto.CalendarEventOutDto
+import ru.svoytil.v2.data.remote.dto.CalendarEventUpdateDto
+import ru.svoytil.v2.data.remote.dto.ContentMaterialCreateDto
 import ru.svoytil.v2.data.remote.dto.ContentMaterialOutDto
+import ru.svoytil.v2.data.remote.dto.ContentMaterialUpdateDto
 import ru.svoytil.v2.data.remote.dto.MemoryEntryOutDto
 import ru.svoytil.v2.data.remote.dto.SyncAckRequestDto
 import ru.svoytil.v2.domain.model.DomainResult
@@ -23,8 +34,10 @@ import javax.inject.Singleton
 
 /**
  * Курсорная синхронизация v2: GET sync?entity=&cursor=&limit= → {items, next_cursor},
- * затем POST sync/ack для подтверждения курсора. Push выполняется напрямую ресурсными
- * эндпоинтами (репозитории), отдельного sync/push нет.
+ * затем POST sync/ack для подтверждения курсора.
+ *
+ * Push (B-К4): PENDING_CREATE/UPDATE/DELETE из Room досылаются ресурсными эндпоинтами
+ * (идемпотентно для контента: Idempotency-Key = "push-<localId>").
  */
 @Singleton
 class SyncRepositoryImpl @Inject constructor(
@@ -55,21 +68,46 @@ class SyncRepositoryImpl @Inject constructor(
         }
 
     override suspend fun pushPending(): DomainResult<Unit> =
-        // Push идёт напрямую через ресурсные эндпоинты (см. репозитории); отдельного batch-push нет.
-        DomainResult.Success(Unit)
+        runCatching {
+            pushCalendarPending()
+            pushContentPending()
+        }.fold(
+            onSuccess = { DomainResult.Success(Unit) },
+            onFailure = { DomainResult.Error(it.message ?: "pushPending не удался", it) },
+        )
+
+    // ------------------------------------------------------------------ //
+    // Pull: изменения + tombstones
+    // ------------------------------------------------------------------ //
 
     private suspend fun applyPull(entity: String, items: List<JsonElement>) {
-        when (entity) {
-            "calendar" ->
-                decodeList<CalendarEventOutDto>(items).forEach { dto ->
-                    calendarDao.upsert(CalendarEventEntity.fromDomain(dto.toDomain()))
+        for (item in items) {
+            val obj = item as? JsonObject ?: continue
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: continue
+            val deleted = obj["deleted"]?.jsonPrimitive?.booleanOrNull == true
+
+            // B-К3/B-С1: tombstones удалений — удаляем локально, НЕ пытаясь декодировать
+            // в DTO (раньше MissingFieldException ронял всю синхронизацию).
+            if (deleted) {
+                when (entity) {
+                    "calendar" -> calendarDao.softDelete(id, nowIso(), SyncStates.SYNCED)
+                    "content" -> contentDao.softDelete(id, nowIso(), SyncStates.SYNCED)
+                    else -> Unit // у memory удалений не бывает
                 }
-            "content" ->
-                decodeList<ContentMaterialOutDto>(items).forEach { dto ->
-                    contentDao.upsert(ContentMaterialEntity.fromDomain(dto.toDomain()))
+                continue
+            }
+
+            when (entity) {
+                "calendar" -> {
+                    val dto = json.decodeFromJsonElement<CalendarEventOutDto>(obj)
+                    calendarDao.upsert(CalendarEventEntity.fromDomain(dto.toDomain()).copy(syncState = SyncStates.SYNCED))
                 }
-            "memory" ->
-                decodeList<MemoryEntryOutDto>(items).forEach { dto ->
+                "content" -> {
+                    val dto = json.decodeFromJsonElement<ContentMaterialOutDto>(obj)
+                    contentDao.upsert(ContentMaterialEntity.fromDomain(dto.toDomain()).copy(syncState = SyncStates.SYNCED))
+                }
+                "memory" -> {
+                    val dto = json.decodeFromJsonElement<MemoryEntryOutDto>(obj)
                     miscDao.upsertMemory(
                         MemoryEntryEntity(
                             id = dto.id,
@@ -80,11 +118,162 @@ class SyncRepositoryImpl @Inject constructor(
                         ),
                     )
                 }
+            }
         }
     }
 
-    private inline fun <reified T> decodeList(items: List<JsonElement>): List<T> =
-        json.decodeFromString(JsonArray(items).toString())
+    // ------------------------------------------------------------------ //
+    // Push: PENDING-очередь
+    // ------------------------------------------------------------------ //
+
+    private suspend fun pushCalendarPending() {
+        for (e in calendarDao.pending(SyncStates.SYNCED)) {
+            val isDelete = e.deletedAt != null || e.syncState == SyncStates.PENDING_DELETE
+            if (isDelete) {
+                pushCalendarDelete(e)
+                continue
+            }
+            if (e.syncState == SyncStates.PENDING_CREATE) {
+                pushCalendarCreate(e)
+                continue
+            }
+            pushCalendarUpdate(e)
+        }
+    }
+
+    private suspend fun pushCalendarDelete(e: CalendarEventEntity) {
+        val resp = runCatching { api.deleteEvent(e.id) }.getOrNull()
+        // 204 — удалён; 404 — на сервере уже нет (считаем успехом)
+        if (resp == null || resp.isSuccessful || resp.code() == 404) {
+            calendarDao.deleteHard(e.id)
+        }
+    }
+
+    private suspend fun pushCalendarCreate(e: CalendarEventEntity) {
+        val created = runCatching {
+            api.createEvent(
+                CalendarEventCreateDto(
+                    type = e.type,
+                    title = e.title,
+                    description = e.description,
+                    startAt = e.startAt ?: nowIso(),
+                    endAt = e.endAt,
+                    allDay = e.allDay,
+                    location = e.location,
+                    recurrenceRule = e.recurrenceRule,
+                    reminderMinutes = e.reminderMinutes,
+                ),
+            )
+        }.getOrNull() ?: return
+        // Сервер генерирует свой id — заменяем локальную запись (стабильность синхронизации).
+        calendarDao.deleteHard(e.id)
+        calendarDao.upsert(
+            CalendarEventEntity.fromDomain(created.toDomain()).copy(syncState = SyncStates.SYNCED),
+        )
+    }
+
+    private suspend fun pushCalendarUpdate(e: CalendarEventEntity) {
+        val updated = runCatching {
+            api.patchEvent(
+                e.id,
+                CalendarEventUpdateDto(
+                    type = e.type,
+                    title = e.title,
+                    description = e.description,
+                    startAt = e.startAt,
+                    endAt = e.endAt,
+                    allDay = e.allDay,
+                    location = e.location,
+                    recurrenceRule = e.recurrenceRule,
+                    reminderMinutes = e.reminderMinutes,
+                ),
+            )
+        }.getOrNull()
+        if (updated != null) {
+            calendarDao.upsert(
+                CalendarEventEntity.fromDomain(updated.toDomain()).copy(syncState = SyncStates.SYNCED),
+            )
+            return
+        }
+        // PATCH 404 — запись на сервере не существует (создание не доехало): создаём заново.
+        pushCalendarCreate(e)
+    }
+
+    private suspend fun pushContentPending() {
+        for (m in contentDao.pending(SyncStates.SYNCED)) {
+            val isDelete = m.deletedAt != null || m.syncState == SyncStates.PENDING_DELETE
+            if (isDelete) {
+                pushContentDelete(m)
+                continue
+            }
+            if (m.syncState == SyncStates.PENDING_CREATE) {
+                pushContentCreate(m)
+                continue
+            }
+            pushContentUpdate(m)
+        }
+    }
+
+    private suspend fun pushContentDelete(m: ContentMaterialEntity) {
+        val resp = runCatching { api.deleteMaterial(m.id) }.getOrNull()
+        if (resp == null || resp.isSuccessful || resp.code() == 404) {
+            contentDao.deleteHard(m.id)
+        }
+    }
+
+    private suspend fun pushContentCreate(m: ContentMaterialEntity) {
+        val created = runCatching {
+            api.createMaterial(
+                // Стабильный ключ идемпотентности: повторный push не создаст дубль.
+                idempotencyKey = "push-${m.id}",
+                body = m.toCreateDto(),
+            )
+        }.getOrNull() ?: return
+        contentDao.deleteHard(m.id)
+        contentDao.upsert(
+            ContentMaterialEntity.fromDomain(created.toDomain()).copy(syncState = SyncStates.SYNCED),
+        )
+    }
+
+    private suspend fun pushContentUpdate(m: ContentMaterialEntity) {
+        val updated = runCatching {
+            api.patchMaterial(
+                m.id,
+                ContentMaterialUpdateDto(
+                    type = m.type,
+                    title = m.title,
+                    preview = m.preview,
+                    body = m.body,
+                    fields = m.structuredDataJson.toJsonObjectOrNull(),
+                ),
+            )
+        }.getOrNull()
+        if (updated != null) {
+            contentDao.upsert(
+                ContentMaterialEntity.fromDomain(updated.toDomain()).copy(syncState = SyncStates.SYNCED),
+            )
+            return
+        }
+        // PATCH 404 — запись на сервере не существует: создаём заново.
+        pushContentCreate(m)
+    }
+
+    // ------------------------------------------------------------------ //
+    // Маппинги
+    // ------------------------------------------------------------------ //
+
+    private fun ContentMaterialEntity.toCreateDto() = ContentMaterialCreateDto(
+        type = type,
+        title = title,
+        preview = preview,
+        body = body,
+        fields = structuredDataJson.toJsonObjectOrNull(),
+        platforms = emptyList(),
+    )
+
+    private fun String.toJsonObjectOrNull(): JsonObject? = runCatching {
+        json.parseToJsonElement(this) as? JsonObject
+    }.getOrNull()
 
     private fun CalendarEventOutDto.toDomain() = ru.svoytil.v2.domain.model.CalendarEvent(
         id = id,
@@ -97,6 +286,7 @@ class SyncRepositoryImpl @Inject constructor(
         endAt = endAt,
         location = location,
         recurrenceRule = recurrenceRule,
+        reminderMinutes = reminderMinutes,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
@@ -110,7 +300,7 @@ class SyncRepositoryImpl @Inject constructor(
         title = title,
         preview = preview,
         body = body,
-        structuredDataJson = (fields ?: kotlinx.serialization.json.JsonObject(emptyMap())).toString(),
+        structuredDataJson = (fields ?: JsonObject(emptyMap())).toString(),
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

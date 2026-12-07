@@ -41,4 +41,8 @@ interface CalendarDao {
 
     @Query("UPDATE calendar_events SET deleted_at = :ts, sync_state = :state WHERE id = :id")
     suspend fun softDelete(id: String, ts: String, state: String)
+
+    /** Жёсткое удаление строки (после успешного push в sync). */
+    @Query("DELETE FROM calendar_events WHERE id = :id")
+    suspend fun deleteHard(id: String)
 }

@@ -26,6 +26,7 @@ from app.models import (
     Platform,
     Publication,
     PublicationStatus,
+    SyncTombstone,
     utcnow,
 )
 from app.schemas import ApprovalRequest, ContentMaterialCreate, ContentMaterialOut, Page
@@ -218,6 +219,8 @@ async def delete_material(
     if material is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Контент не найден")
     await db.delete(material)
+    # B-С1: жёсткое удаление + tombstone — другие устройства узнают об удалении через /sync.
+    db.add(SyncTombstone(device_id=device.id, entity="content", entity_id=material_id))
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

@@ -45,6 +45,10 @@ interface ContentDao {
     @Query("UPDATE content_materials SET deleted_at = :ts, sync_state = :state WHERE id = :id")
     suspend fun softDelete(id: String, ts: String, state: String)
 
+    /** Жёсткое удаление строки (после успешного push в sync). */
+    @Query("DELETE FROM content_materials WHERE id = :id")
+    suspend fun deleteHard(id: String)
+
     // ---- approvals ----
     @Query("SELECT * FROM approvals WHERE content_material_id = :materialId ORDER BY decided_at DESC")
     fun observeApprovalsFor(materialId: String): Flow<List<ApprovalEntity>>

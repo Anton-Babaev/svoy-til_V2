@@ -10,7 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import get_current_device
-from app.models import CalendarEvent, ContentMaterial, Device, MemoryEntry, SyncState, utcnow
+from app.models import (
+    CalendarEvent,
+    ContentMaterial,
+    Device,
+    MemoryEntry,
+    SyncState,
+    SyncTombstone,
+    utcnow,
+)
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
@@ -136,6 +144,21 @@ async def _content_changes(
     for r in rows:
         items.append(_content_item(r))
         latest = _max_dt(latest, r.updated_at)
+
+    # B-С1: tombstones для жёстко удалённого контента (таблица sync_tombstones).
+    tombs = await db.scalars(
+        select(SyncTombstone)
+        .where(
+            SyncTombstone.device_id == device_id,
+            SyncTombstone.entity == "content",
+            SyncTombstone.deleted_at > since,
+        )
+        .order_by(SyncTombstone.deleted_at.asc())
+        .limit(limit)
+    )
+    for t in tombs:
+        items.append({"id": t.entity_id, "deleted": True, "deleted_at": _iso(t.deleted_at)})
+        latest = _max_dt(latest, t.deleted_at)
     return items, _iso(latest)
 
 

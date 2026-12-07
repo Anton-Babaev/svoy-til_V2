@@ -227,6 +227,20 @@ class SyncState(Base):
     last_sync_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class SyncTombstone(Base):
+    """Записи об удалённых сущностях для курсорной синхронизации (B-С1).
+
+    Нужны для сущностей с жёстким удалением (content): sync должен узнать,
+    что запись исчезла, и удалить её на клиенте.
+    """
+    __tablename__ = "sync_tombstones"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid7)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    entity: Mapped[str] = mapped_column(String(40), index=True)
+    entity_id: Mapped[str] = mapped_column(String(36), index=True)
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class IdempotencyKey(Base):
     __tablename__ = "idempotency_keys"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
