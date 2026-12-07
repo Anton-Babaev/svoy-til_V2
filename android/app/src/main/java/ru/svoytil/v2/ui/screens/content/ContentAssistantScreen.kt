@@ -78,13 +78,13 @@ sealed interface ContentAssistantIntent {
 class ContentAssistantViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val contentRepository: ContentRepository,
-    private val contentTypeSelection: ContentTypeSelection,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
+    // B-С2: тип всегда из аргумента маршрута (не @Singleton-держатель).
     private val type: ContentMaterialType = savedStateHandle.get<String>(Route.ContentAssistant.ARG_TYPE)
         ?.let { runCatching { ContentMaterialType.valueOf(it) }.getOrNull() }
-        ?: contentTypeSelection.type
+        ?: ContentMaterialType.NEWS
 
     private val _state = MutableStateFlow(ContentAssistantUiState(type = type))
     val state: StateFlow<ContentAssistantUiState> = _state.asStateFlow()

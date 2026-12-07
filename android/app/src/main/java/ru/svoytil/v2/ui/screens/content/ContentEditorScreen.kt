@@ -108,14 +108,19 @@ private data class ContentDraft(
 class ContentEditorViewModel @Inject constructor(
     private val contentRepository: ContentRepository,
     private val preferencesDataStore: PreferencesDataStore,
-    contentTypeSelection: ContentTypeSelection,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val editId: String = savedStateHandle[Route.ContentEdit.ARG_ID] ?: ""
     val isEdit: Boolean = editId.isNotBlank()
 
-    private val _state = MutableStateFlow(ContentEditorUiState(type = contentTypeSelection.type))
+    // B-С2: тип нового материала приходит аргументом маршрута (не @Singleton-держателем).
+    private val createType: ContentMaterialType =
+        savedStateHandle.get<String>(Route.ContentCreate.ARG_TYPE)
+            ?.let { runCatching { ContentMaterialType.valueOf(it) }.getOrNull() }
+            ?: ContentMaterialType.NEWS
+
+    private val _state = MutableStateFlow(ContentEditorUiState(type = createType))
     val state: StateFlow<ContentEditorUiState> = _state.asStateFlow()
 
     private val json = Json { ignoreUnknownKeys = true }

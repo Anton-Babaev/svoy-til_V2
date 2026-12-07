@@ -178,6 +178,7 @@ class AssistantForegroundService : Service() {
             val conversationPart = conversationId?.toRequestBody("text/plain".toMediaType())
             val audioResp = api.audio(part, conversationPart)
             conversationId = audioResp.conversationId
+            _status.value = AssistantStatus.SPEAKING
             val ttsResp = api.tts(TtsRequestDto(text = audioResp.reply))
             withContext(Dispatchers.IO) { playAudio(ttsResp.bytes()) }
         } catch (e: Exception) {
@@ -296,7 +297,8 @@ class AssistantForegroundService : Service() {
         private const val DEFAULT_WAKE_WORD = "вениамин евгеньевич"
         private const val SAMPLE_RATE = 16000
         private const val WAKE_COOLDOWN_MS = 5_000L
-        private const val CAPTURE_MS = 5_000L
+        // B-С3: 15 с — длинная фраза не обрезается (было 5 с); VAD-детектор тишины — в бэклоге.
+        private const val CAPTURE_MS = 15_000L
 
         private val _status = MutableStateFlow(AssistantStatus.OFF)
         val status: StateFlow<AssistantStatus> = _status.asStateFlow()

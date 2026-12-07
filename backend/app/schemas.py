@@ -145,7 +145,7 @@ class CommandRequest(BaseModel):
 class CommandResponse(BaseModel):
     conversation_id: str
     reply: str
-    actions: list[dict] = []
+    actions: list[dict] = Field(default_factory=list)  # B-С4: без mutable default
 
 
 # ---- memory ----

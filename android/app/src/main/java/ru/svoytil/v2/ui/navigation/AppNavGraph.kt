@@ -54,7 +54,10 @@ fun AppNavGraph(
         composable(Route.ContentList.pattern) {
             ContentListScreen(onBack = back, onNavigate = navigate)
         }
-        composable(Route.ContentCreate.pattern) {
+        composable(
+            route = Route.ContentCreate.PATTERN,
+            arguments = listOf(navArgument(Route.ContentCreate.ARG_TYPE) { type = NavType.StringType }),
+        ) {
             ContentEditorScreen(onBack = back, onNavigate = navigate)
         }
         composable(
@@ -90,7 +93,17 @@ fun AppNavGraph(
         ) {
             CalendarDayScreen(onBack = back, onNavigate = navigate)
         }
-        composable(Route.CalendarCreate.pattern) {
+        composable(
+            route = Route.CalendarCreate.PATTERN,
+            arguments = listOf(
+                navArgument(Route.CalendarCreate.ARG_TYPE) { type = NavType.StringType },
+                navArgument(Route.CalendarCreate.ARG_DATE) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
             CalendarEventEditorScreen(onBack = back, onNavigate = navigate)
         }
         composable(

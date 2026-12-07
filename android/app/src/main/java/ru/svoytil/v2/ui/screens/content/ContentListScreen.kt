@@ -81,7 +81,7 @@ fun ContentListScreen(
     Scaffold(
         topBar = { AppTopBar(title = stringResource(R.string.content_list_title), onNavigationClick = onBack) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { onNavigate(Route.ContentCreate) }) {
+            FloatingActionButton(onClick = { onNavigate(Route.ContentCreate()) }) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.action_create))
             }
         },
@@ -90,7 +90,7 @@ fun ContentListScreen(
             EmptyState(
                 title = stringResource(R.string.empty_no_data),
                 actionLabel = stringResource(R.string.action_create),
-                onAction = { onNavigate(Route.ContentCreate) },
+                onAction = { onNavigate(Route.ContentCreate()) },
             )
         } else {
             LazyColumn(

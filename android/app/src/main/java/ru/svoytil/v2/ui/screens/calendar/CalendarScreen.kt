@@ -80,7 +80,6 @@ sealed interface CalendarIntent {
 @HiltViewModel
 class CalendarViewModel @Inject constructor(
     private val calendarRepository: CalendarRepository,
-    private val creationSelection: CalendarCreationSelection,
 ) : ViewModel() {
 
     private val month = MutableStateFlow(YearMonth.now())
@@ -101,10 +100,7 @@ class CalendarViewModel @Inject constructor(
         when (intent) {
             CalendarIntent.PrevMonth -> month.value = month.value.minusMonths(1)
             CalendarIntent.NextMonth -> month.value = month.value.plusMonths(1)
-            is CalendarIntent.StartCreate -> {
-                creationSelection.type = intent.type
-                creationSelection.date = intent.date
-            }
+            is CalendarIntent.StartCreate -> Unit // тип/дата передаются аргументом маршрута (B-С2)
         }
     }
 }
@@ -123,8 +119,8 @@ fun CalendarScreen(
 
     val startCreate: (CalendarEventType) -> Unit = { type ->
         showCreateDialog = false
-        viewModel.onIntent(CalendarIntent.StartCreate(type, selectedDate))
-        onNavigate(Route.CalendarCreate)
+        // B-С2: тип и выбранный день — аргументами маршрута, не @Singleton.
+        onNavigate(Route.CalendarCreate(type.name, selectedDate))
     }
 
     Scaffold(

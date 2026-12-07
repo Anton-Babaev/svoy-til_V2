@@ -1,5 +1,6 @@
 package ru.svoytil.v2.ui.screens.search
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,9 +68,20 @@ class SearchViewModel @Inject constructor(
         val term = q.trim()
         SearchUiState(
             query = q,
-            contacts = if (term.isEmpty()) emptyList() else contacts.filter { it.displayName.contains(term, true) },
-            events = if (term.isEmpty()) emptyList() else events.filter { it.title.contains(term, true) },
-            materials = if (term.isEmpty()) emptyList() else materials.filter { it.title.contains(term, true) },
+            // B-С5: поиск не только по названию, но и по содержимому/телефонам.
+            contacts = if (term.isEmpty()) emptyList() else contacts.filter {
+                it.displayName.contains(term, true) || it.phones.any { p -> p.number.contains(term, true) }
+            },
+            events = if (term.isEmpty()) emptyList() else events.filter {
+                it.title.contains(term, true) ||
+                    it.description.orEmpty().contains(term, true) ||
+                    it.location.orEmpty().contains(term, true)
+            },
+            materials = if (term.isEmpty()) emptyList() else materials.filter {
+                it.title.contains(term, true) ||
+                    it.preview.orEmpty().contains(term, true) ||
+                    it.body.orEmpty().contains(term, true)
+            },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -114,19 +126,46 @@ fun SearchScreen(
                 if (state.contacts.isNotEmpty()) {
                     item { Text(stringResource(R.string.search_scope_contacts), style = MaterialTheme.typography.titleSmall) }
                     items(state.contacts) { c ->
-                        Text("• ${c.displayName}", style = MaterialTheme.typography.bodyLarge)
+                        // B-С5: тап по результату открывает сущность.
+                        Text(
+                            "• ${c.displayName}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(ru.svoytil.v2.ui.navigation.Route.ContactDetail(c.id)) }
+                                .padding(vertical = 8.dp),
+                        )
                     }
                 }
                 if (state.events.isNotEmpty()) {
                     item { Text(stringResource(R.string.search_scope_calendar), style = MaterialTheme.typography.titleSmall) }
                     items(state.events) { e ->
-                        Text("• ${e.title}", style = MaterialTheme.typography.bodyLarge)
+                        val day = e.startAt?.take(10)
+                        Text(
+                            "• ${e.title}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (day != null) {
+                                        onNavigate(ru.svoytil.v2.ui.navigation.Route.CalendarDay(day))
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                        )
                     }
                 }
                 if (state.materials.isNotEmpty()) {
                     item { Text(stringResource(R.string.search_scope_content), style = MaterialTheme.typography.titleSmall) }
                     items(state.materials) { m ->
-                        Text("• ${m.title}", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "• ${m.title}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(ru.svoytil.v2.ui.navigation.Route.ContentEdit(m.id)) }
+                                .padding(vertical = 8.dp),
+                        )
                     }
                 }
             }

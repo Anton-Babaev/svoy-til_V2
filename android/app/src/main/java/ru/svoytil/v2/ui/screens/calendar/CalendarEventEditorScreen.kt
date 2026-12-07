@@ -48,17 +48,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
-import javax.inject.Singleton
-
-/**
- * Передача выбранного в диалоге типа и даты между CalendarScreen и редактором.
- * Аналог ContentTypeSelection: простой @Singleton-держатель (без аргументов маршрута).
- */
-@Singleton
-class CalendarCreationSelection @Inject constructor() {
-    var type: CalendarEventType = CalendarEventType.EVENT
-    var date: String? = null
-}
 
 data class CalendarEventEditorUiState(
     val type: CalendarEventType = CalendarEventType.EVENT,
@@ -84,17 +73,24 @@ sealed interface CalendarEventEditorIntent {
 @HiltViewModel
 class CalendarEventEditorViewModel @Inject constructor(
     private val calendarRepository: CalendarRepository,
-    creationSelection: CalendarCreationSelection,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val editingId: String? = savedStateHandle.get<String>("id")
     private var original: CalendarEvent? = null
 
+    // B-С2: тип и выбранный день — из аргументов маршрута, не @Singleton-держателя.
+    private val createType: CalendarEventType =
+        savedStateHandle.get<String>(ru.svoytil.v2.ui.navigation.Route.CalendarCreate.ARG_TYPE)
+            ?.let { runCatching { CalendarEventType.valueOf(it) }.getOrNull() }
+            ?: CalendarEventType.EVENT
+    private val createDate: String =
+        savedStateHandle.get<String>(ru.svoytil.v2.ui.navigation.Route.CalendarCreate.ARG_DATE).orEmpty()
+
     private val _state = MutableStateFlow(
         CalendarEventEditorUiState(
-            type = creationSelection.type,
-            date = creationSelection.date.orEmpty(),
+            type = createType,
+            date = createDate,
         ),
     )
     val state: StateFlow<CalendarEventEditorUiState> = _state.asStateFlow()

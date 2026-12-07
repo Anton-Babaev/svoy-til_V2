@@ -62,7 +62,6 @@ import ru.svoytil.v2.domain.model.ContentMaterialType
 import ru.svoytil.v2.domain.repository.ContentRepository
 import ru.svoytil.v2.service.AssistantController
 import ru.svoytil.v2.ui.navigation.Route
-import ru.svoytil.v2.ui.screens.content.ContentTypeSelection
 import javax.inject.Inject
 
 data class DashboardUiState(
@@ -82,7 +81,6 @@ class DashboardViewModel @Inject constructor(
     private val contentRepository: ContentRepository,
     private val assistantController: AssistantController,
     private val preferencesDataStore: PreferencesDataStore,
-    private val contentTypeSelection: ContentTypeSelection,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DashboardUiState())
@@ -119,10 +117,6 @@ class DashboardViewModel @Inject constructor(
                 if (!enabled) assistantController.start() else assistantController.stop()
             }
         }
-    }
-
-    fun selectContentType(type: ContentMaterialType) {
-        contentTypeSelection.type = type
     }
 }
 
@@ -263,9 +257,9 @@ fun DashboardScreen(
                     ).forEach { (type, label) ->
                         TextButton(
                             onClick = {
-                                viewModel.selectContentType(type)
                                 showTypeDialog = false
-                                onNavigate(Route.ContentCreate)
+                                // B-С2: тип передаётся аргументом маршрута, а не @Singleton-держателем.
+                                onNavigate(Route.ContentCreate(type.name))
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {

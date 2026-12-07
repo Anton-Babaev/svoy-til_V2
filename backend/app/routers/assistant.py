@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,7 +53,7 @@ class AudioResponse(BaseModel):
     text: str
     conversation_id: str
     reply: str
-    actions: list = []
+    actions: list = Field(default_factory=list)  # B-С4: без mutable default
 
 
 class TtsRequest(BaseModel):

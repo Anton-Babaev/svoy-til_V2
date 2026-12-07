@@ -72,14 +72,22 @@ backup `/contacts/backup`, устройства — через `/auth/me` + `/au
 > `00-Контекст` §5 (отклонение задокументировано). Android-клиент маппит их в camelCase через
 > `@SerialName` в DTO.
 
-## 6. Roadmap v2 (инкременты)
+## 6. Roadmap v2
+
+> Актуальный план исправлений и прогресс — в **`ПЛАН_исправлений.md`** (та же папка).
+> Открытые баги, порядок починки (Э1–Э6) и таблица прогресса фиксируются там.
+> История решений — в `ЖУРНАЛ_БАГОВ_И_РЕШЕНИЙ.md`.
 
 - **I1 ✅** — каркас + backend-фундамент (auth, content, calendar) + Android-скелет.
 - **I2 ✅** — secrets/documents (zero-knowledge) + assistant (DeepSeek tool-use) + memory + search (FTS) + sync.
-- **I3 (частично)** — публикация: **site + VK** реализованы; **SpeechKit STT/TTS** реализованы; OK/MAX — заглушки; **MinIO** — пока локальный `uploads/`.
-- **I4 (частично)** — тесты 23 (зелёные), CI/CD в `.github/workflows/ci.yml`, observability `/metrics` есть; бэкапы/развёртывание — в `deploy/README.md`.
-- **I5 (частично)** — rate-limit + constant-time + zero-knowledge + владение данными (см. `backend/SECURITY.md`).
-- **I5** — hardening по чек-листам 08/09/10.
+- **I3 ✅** — публикация: site + VK; SpeechKit STT/TTS; OK/MAX — заглушки; MinIO — локальный `uploads/`.
+- **I4 ✅** — тесты (44), CI/CD в `.github/workflows/ci.yml`, observability `/metrics`; бэкапы/развёртывание — в `deploy/README.md`.
+- **I5 ✅** — rate-limit, constant-time, zero-knowledge, владение данными (см. `backend/SECURITY.md`).
+
+### Git
+
+Репозиторий: `https://github.com/Anton-Babaev/svoy-til_V2` (ветка `main`).
+Секреты (`.env`, `*.local.md`) не коммитятся (см. `.gitignore`).
 
 ### Как запустить
 
@@ -87,6 +95,6 @@ backup `/contacts/backup`, устройства — через `/auth/me` + `/au
 cd "Свой-тыл версия 2/backend"
 pip install -r requirements.txt
 cp .env.example .env      # заполнить ключи
-python -m pytest -q       # 23 теста
+python -m pytest -q       # 44 теста
 uvicorn app.main:app --reload   # http://127.0.0.1:8000/docs
 ```

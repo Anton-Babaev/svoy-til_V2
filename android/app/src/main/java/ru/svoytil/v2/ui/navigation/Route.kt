@@ -21,8 +21,12 @@ sealed class Route(val pattern: String) {
         override fun route() = pattern
     }
 
-    data object ContentCreate : Route("content/create") {
-        override fun route() = pattern
+    data class ContentCreate(val type: String = "NEWS") : Route("content/create/{type}") {
+        override fun route() = "content/create/$type"
+        companion object {
+            const val ARG_TYPE = "type"
+            const val PATTERN = "content/create/{type}"
+        }
     }
 
     data object ContentGenerate : Route("content/generate") {
@@ -69,8 +73,13 @@ sealed class Route(val pattern: String) {
         }
     }
 
-    data object CalendarCreate : Route("calendar/create") {
-        override fun route() = pattern
+    data class CalendarCreate(val type: String, val date: String? = null) : Route("calendar/create/{type}?date={date}") {
+        override fun route() = "calendar/create/$type" + (date?.let { "?date=$it" } ?: "")
+        companion object {
+            const val ARG_TYPE = "type"
+            const val ARG_DATE = "date"
+            const val PATTERN = "calendar/create/{type}?date={date}"
+        }
     }
 
     data class CalendarEdit(val id: String) : Route("calendar/edit/{id}") {
