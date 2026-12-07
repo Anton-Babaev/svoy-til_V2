@@ -183,3 +183,32 @@ async def test_audio_too_large_rejected_413(client, device_headers, monkeypatch)
     files = {"file": ("big.wav", b"\x00" * 11, "audio/wav")}
     resp = await client.post("/api/v1/assistant/audio", headers=device_headers, files=files)
     assert resp.status_code == 413, resp.text
+
+
+# --- SpeechKit v1 (B-П1): WAV→PCM и разбор v1-ответа ---
+
+
+def test_strip_wav_header_extracts_data_chunk():
+    """Классический 44-байтовый WAV: возвращаются PCM-байты data-чанка."""
+    pcm = bytes(range(32))
+    header = (
+        b"RIFF" + (36 + len(pcm)).to_bytes(4, "little") + b"WAVE"
+        + b"fmt " + (16).to_bytes(4, "little") + b"\x01\x00\x01\x00"
+        + b"\x80\x3e\x00\x00\x00\x7d\x00\x00\x02\x00\x10\x00"
+        + b"data" + len(pcm).to_bytes(4, "little")
+    )
+    assert speech_mod._strip_wav_header(header + pcm) == pcm
+
+
+def test_strip_wav_header_non_wav_passthrough():
+    """Не-WAV данные возвращаются как есть (не срезаем произвольные байты)."""
+    raw = b"\x01\x02\x03\x04\x05"
+    assert speech_mod._strip_wav_header(raw) == raw
+    assert speech_mod._strip_wav_header(b"") == b""
+
+
+def test_parse_stt_v1_result():
+    """STT v1 отвечает {"result": "..."} — парсер должен вернуть текст."""
+    assert speech_mod._parse_stt_json('{"result":"привет"}') == "привет"
+    assert speech_mod._parse_stt_json('{"result":""}') == ""
+    assert speech_mod._parse_stt_json("not-json") == ""
