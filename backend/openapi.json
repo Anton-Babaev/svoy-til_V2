@@ -1452,6 +1452,61 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Rename File",
+        "operationId": "rename_file_api_v1_files__file_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileMetaOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/assistant/command": {
@@ -1654,7 +1709,7 @@
           "assistant"
         ],
         "summary": "Audio",
-        "description": "Приём аудио (WAV, multipart) → STT (SpeechKit) → агент → текст ответа.",
+        "description": "Приём аудио (WAV, multipart) → STT (SpeechKit) → агент → текст ответа.\n\n`conversation_id` — продолжить существующий диалог (иначе создаётся новый).",
         "operationId": "audio_api_v1_assistant_audio_post",
         "requestBody": {
           "content": {
@@ -2388,6 +2443,101 @@
           }
         }
       }
+    },
+    "/api/v1/feature-requests/{req_id}": {
+      "patch": {
+        "tags": [
+          "feature-requests"
+        ],
+        "summary": "Update Feature Request",
+        "operationId": "update_feature_request_api_v1_feature_requests__req_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "req_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Req Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureRequestUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureRequestOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "feature-requests"
+        ],
+        "summary": "Delete Feature Request",
+        "operationId": "delete_feature_request_api_v1_feature_requests__req_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "req_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Req Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2469,8 +2619,7 @@
           "actions": {
             "items": {},
             "type": "array",
-            "title": "Actions",
-            "default": []
+            "title": "Actions"
           }
         },
         "type": "object",
@@ -2488,6 +2637,17 @@
             "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
           }
         },
         "type": "object",
@@ -2509,6 +2669,11 @@
             "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": "PERSONAL"
           }
         },
         "type": "object",
@@ -2861,8 +3026,7 @@
               "type": "object"
             },
             "type": "array",
-            "title": "Actions",
-            "default": []
+            "title": "Actions"
           }
         },
         "type": "object",
@@ -3442,6 +3606,47 @@
         ],
         "title": "FeatureRequestPage"
       },
+      "FeatureRequestUpdate": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "title": "FeatureRequestUpdate"
+      },
       "FileListOut": {
         "properties": {
           "items": {
@@ -3504,6 +3709,18 @@
               }
             ],
             "title": "Checksum"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope",
+            "default": "PERSONAL"
           },
           "created_at": {
             "type": "string",
@@ -3897,6 +4114,21 @@
         ],
         "title": "RegisterResponse"
       },
+      "RenameRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "RenameRequest"
+      },
       "SecretDetailOut": {
         "properties": {
           "id": {
@@ -4143,6 +4375,11 @@
           "apk_url": {
             "type": "string",
             "title": "Apk Url"
+          },
+          "release_notes": {
+            "type": "string",
+            "title": "Release Notes",
+            "default": ""
           }
         },
         "type": "object",
