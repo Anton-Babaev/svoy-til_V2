@@ -1,0 +1,18 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local configuration (содержит секреты/пины, не коммитить)
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Модель Vosk (большой бинарник, скачивается отдельно)
+app/src/main/assets/vosk-model-small-ru-*/

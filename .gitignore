@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.venv*/
+venv/
+.env
+.env.*
+*.db
+*.sqlite3
+.pytest_cache/
+.ruff_cache/
+uploads/
+backups/
+logs/
+backend/pip-*/
+
+# РЎРµРєСЂРµС‚С‹/РґРѕСЃС‚СѓРїС‹ вЂ” РќРРљРћР“Р”Рђ РЅРµ РєРѕРјРјРёС‚РёС‚СЊ
+*.local.md
+
+# Android
+android/.gradle/
+android/.gradle-home/
+android/.tmp/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.jks
+android/app/release/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# CI: временно не пушим — PAT без scope workflow (07.12.2026)
+.github/workflows/ci.yml

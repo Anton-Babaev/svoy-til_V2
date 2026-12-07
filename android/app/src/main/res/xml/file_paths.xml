@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider: доступ к скачанному APK для установки (06 §9). -->
+<paths>
+    <files-path name="apk" path="apk/" />
+    <cache-path name="cache" path="/" />
+</paths>

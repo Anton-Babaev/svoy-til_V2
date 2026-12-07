@@ -1,0 +1,52 @@
+# systemd-юнит «Свой тыл» v2 backend (альтернатива Docker: запуск напрямую через uvicorn).
+# Скопировать в /etc/systemd/system/svoytil.service, затем:
+#   sudo cp deploy/agent.service /etc/systemd/system/svoytil.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now svoytil
+# Запускает uvicorn на 127.0.0.1:8000 (наружу — только через nginx, deploy/nginx.conf).
+
+[Unit]
+Description=Svoy Tyl v2 backend (FastAPI + uvicorn)
+Documentation=file:/opt/svoytil-v2/deploy/README.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=agent
+Group=agent
+WorkingDirectory=/opt/svoytil-v2
+EnvironmentFile=/opt/svoytil-v2/.env
+ExecStart=/opt/svoytil-v2/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=5
+
+# --- Hardening (09-DevOps.md, раздел 9; принцип наименьших привилегий) ---
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+RemoveIPC=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# Каталог для файлов рантайма (sqlite-fallback, кэши). Создаётся при деплое:
+#   sudo install -d -o agent -g agent /opt/svoytil-v2/data
+ReadWritePaths=/opt/svoytil-v2/data
+
+[Install]
+WantedBy=multi-user.target

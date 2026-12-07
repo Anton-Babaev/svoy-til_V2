@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Все пользовательские строки — здесь (урок v1: без хардкода в Kotlin). -->
+<resources>
+    <string name="app_name">Свой тыл</string>
+
+    <!-- Общие -->
+    <string name="action_back">Назад</string>
+    <string name="action_menu">Меню</string>
+    <string name="action_search">Поиск</string>
+    <string name="action_create">Создать</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_saved">Сохранено</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_edit">Изменить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_copy">Копировать</string>
+    <string name="action_copied">Скопировано</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_confirm">Подтвердить</string>
+    <string name="action_send">Отправить</string>
+    <string name="action_attach_file">Прикрепить файл</string>
+    <string name="action_attach_link">Вставить ссылку</string>
+    <string name="action_install">Установить</string>
+    <string name="action_download">Скачать</string>
+    <string name="action_import">Импортировать</string>
+    <string name="action_call">Позвонить</string>
+    <string name="action_change_photo">Изменить фото</string>
+    <string name="action_open">Открыть</string>
+    <string name="action_add">Добавить</string>
+    <string name="action_check_updates">Проверить обновление</string>
+    <string name="loading">Загрузка…</string>
+    <string name="error_generic">Что-то пошло не так</string>
+    <string name="empty_no_data">Пока пусто</string>
+
+    <!-- Меню (Drawer) -->
+    <string name="menu_calendar">Календарь</string>
+    <string name="menu_contacts">Контакты</string>
+    <string name="menu_secrets">Секреты</string>
+    <string name="menu_documents">Документы</string>
+    <string name="menu_chat">Диалог с помощником</string>
+    <string name="menu_settings">Настройки</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_title">Свой тыл</string>
+    <string name="dashboard_search_hint">Поиск по контактам, календарю и контенту</string>
+    <string name="dashboard_approvals">На согласовании (%1$d)</string>
+    <string name="dashboard_approvals_empty">Нет материалов на согласовании</string>
+    <string name="dashboard_create_content">Создать контент</string>
+    <string name="dashboard_contacts">Контакты</string>
+    <string name="dashboard_assistant">Голосовой помощник</string>
+
+    <!-- Статусы ассистента -->
+    <string name="assistant_status_off">Ассистент выключен</string>
+    <string name="assistant_status_loading">Модель загружается…</string>
+    <string name="assistant_status_listening">Слушаю…</string>
+    <string name="assistant_status_speaking">Озвучиваю ответ</string>
+    <string name="assistant_status_processing">Обрабатываю</string>
+    <string name="assistant_status_announce_on">Ассистент включён</string>
+    <string name="assistant_status_announce_off">Ассистент выключен</string>
+    <string name="assistant_toggle">Фоновое прослушивание</string>
+    <string name="assistant_notification_title">Свой тыл — ассистент</string>
+    <string name="assistant_notification_channel">Статус ассистента</string>
+    <string name="assistant_notification_off">Выключен</string>
+
+    <!-- Поиск -->
+    <string name="search_title">Поиск</string>
+    <string name="search_hint">Введите запрос</string>
+    <string name="search_empty">Нет результатов</string>
+    <string name="search_scope_contacts">Контакты</string>
+    <string name="search_scope_calendar">Календарь</string>
+    <string name="search_scope_content">Контент</string>
+
+    <!-- Контент -->
+    <string name="content_list_title">Контент</string>
+    <string name="content_create_title">Создать контент</string>
+    <string name="content_submit_generate">Отправить на генерацию</string>
+    <string name="content_edit_title">Правка материала</string>
+    <string name="content_approval_title">На согласовании</string>
+    <string name="content_generate_title">Генерация</string>
+    <string name="content_publish_title">Публикация</string>
+    <string name="content_type_news">Новость</string>
+    <string name="content_type_event">Мероприятие</string>
+    <string name="content_type_project">Проект</string>
+    <string name="content_type_support_measure">Мера поддержки</string>
+    <string name="content_type_team_member">Сотрудник</string>
+    <string name="content_type">Тип</string>
+    <string name="content_ask_ai">Спросить ИИ-помощника</string>
+    <string name="content_field_title">Заголовок</string>
+    <string name="content_field_preview">Превью</string>
+    <string name="content_field_body">Полный текст</string>
+    <string name="content_field_name">Название</string>
+    <string name="content_field_description">Описание</string>
+    <string name="content_field_date_time">Дата и время</string>
+    <string name="content_field_location">Место</string>
+    <string name="content_field_links">Ссылки</string>
+    <string name="content_field_eligible">Кому положено</string>
+    <string name="content_field_procedure">Порядок получения</string>
+    <string name="content_field_role">Роль</string>
+    <string name="content_field_contacts">Контакты</string>
+    <string name="content_platforms">Площадки публикации</string>
+    <string name="content_generate_llm">Сгенерировать с LLM</string>
+
+    <!-- Диалог генерации контента (ИИ-помощник) -->
+    <string name="content_assistant_title">Спросить ИИ-помощника</string>
+    <string name="content_assistant_input_label">Опишите контекст</string>
+    <string name="content_assistant_input_hint">О чём написать? Кратко опишите тему…</string>
+    <string name="content_assistant_voice">Голос</string>
+    <string name="content_assistant_upload">Загрузить файл (.docx/.md/.txt)</string>
+    <string name="content_assistant_link">Ссылка</string>
+    <string name="content_assistant_max">Макс</string>
+    <string name="content_assistant_soon">Скоро</string>
+    <string name="content_assistant_create">Создать контент</string>
+    <string name="content_assistant_platforms_hint">Если ничего не выбрано — контент только на сайт</string>
+
+    <string name="content_status_draft">Черновик</string>
+    <string name="content_status_on_approval">На согласовании</string>
+    <string name="content_status_approved">Одобрено</string>
+    <string name="content_status_rejected">Отклонено</string>
+    <string name="content_status_published">Опубликовано</string>
+    <string name="approval_approve">Одобрить</string>
+    <string name="approval_reject">Отклонить</string>
+    <string name="approval_undone">Отменено</string>
+
+    <!-- Публикация -->
+    <string name="publication_status_pending">Ожидает публикации</string>
+    <string name="publication_status_published">Опубликовано</string>
+    <string name="publication_status_failed">Ошибка публикации</string>
+    <string name="publication_publish">Опубликовать</string>
+    <string name="publication_platform_site">Сайт</string>
+    <string name="publication_platform_vk">ВКонтакте</string>
+    <string name="publication_platform_ok">Одноклассники</string>
+    <string name="publication_platform_max">MAX</string>
+
+    <!-- Календарь -->
+    <string name="calendar_title">Календарь</string>
+    <string name="calendar_day_title">События дня</string>
+    <string name="calendar_create_title">Новая запись</string>
+    <string name="calendar_edit_title">Правка записи</string>
+    <string name="calendar_prev_month">Предыдущий месяц</string>
+    <string name="calendar_next_month">Следующий месяц</string>
+    <string name="calendar_today">Сегодня</string>
+    <string name="calendar_upcoming">Ближайшие дела</string>
+    <string name="calendar_type_event">Событие</string>
+    <string name="calendar_type_task">Задача</string>
+    <string name="calendar_type_reminder">Напоминание</string>
+    <string name="calendar_type_birthday">День рождения</string>
+    <string name="calendar_all_day">На весь день</string>
+    <string name="calendar_field_time">Время</string>
+    <string name="calendar_field_duration">Длительность</string>
+
+    <!-- Контакты -->
+    <string name="contacts_title">Контакты</string>
+    <string name="contacts_empty">Контакты не импортированы</string>
+    <string name="contact_detail_title">Контакт</string>
+    <string name="contact_edit_title">Изменить фото</string>
+    <string name="contact_phones">Телефоны</string>
+
+    <!-- Секреты -->
+    <string name="secrets_title">Секреты</string>
+    <string name="secret_create_title">Новый секрет</string>
+    <string name="secret_edit_title">Правка секрета</string>
+    <string name="secret_field_name">Название</string>
+    <string name="secret_field_note">Заметка</string>
+    <string name="secret_field_add">Добавить поле</string>
+    <string name="secret_unlock_hint">Для доступа к секретам подтвердите личность</string>
+
+    <!-- Документы -->
+    <string name="documents_title">Документы</string>
+    <string name="documents_empty">Документов нет</string>
+
+    <!-- Диалог -->
+    <string name="chat_title">Диалог с помощником</string>
+    <string name="chat_input_hint">Сообщение…</string>
+    <string name="chat_empty">Начните диалог</string>
+
+    <!-- Настройки -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_wake_word">Кодовое слово</string>
+    <string name="settings_wake_word_default">Вениамин Евгеньевич</string>
+    <string name="settings_voice">Голос синтеза</string>
+    <string name="settings_pause">Пауза</string>
+    <string name="settings_jokes">Шутки в приветствии</string>
+    <string name="settings_notifications">Уведомления помощника</string>
+    <string name="settings_dark_theme">Тёмная тема</string>
+    <string name="settings_features">Фичи</string>
+    <string name="settings_update">Обновление приложения</string>
+    <string name="settings_theme_system">Системная</string>
+    <string name="settings_theme_light">Светлая</string>
+    <string name="settings_theme_dark">Тёмная</string>
+
+    <!-- Фичи -->
+    <string name="features_title">Фичи</string>
+    <string name="features_empty">Запросов нет</string>
+    <string name="features_category_bug">Баг</string>
+    <string name="features_category_feature">Фича</string>
+    <string name="features_new">Новый запрос</string>
+    <string name="features_editing">Редактирование заявки</string>
+    <string name="features_edit">Редактировать</string>
+    <string name="features_mark_implemented">✓ Реализовано</string>
+    <string name="features_implemented">Реализовано</string>
+    <string name="features_delete_title">Удалить заявку</string>
+    <string name="features_delete_message">Удалить заявку «%1$s»?</string>
+
+    <!-- Обновление -->
+    <string name="update_title">Обновление приложения</string>
+    <string name="update_current_version">Текущая версия: %1$s</string>
+    <string name="update_new_version">Доступна версия: %1$s</string>
+    <string name="update_up_to_date">Установлена последняя версия</string>
+    <string name="update_downloading">Скачивание…</string>
+    <string name="update_sha_mismatch">Контрольная сумма не совпадает</string>
+
+    <!-- Регистрация / вход -->
+    <string name="registration_title">Вход</string>
+    <string name="registration_subtitle">Введите код регистрации, полученный от владельца</string>
+    <string name="registration_code">Код регистрации</string>
+    <string name="registration_device_name">Имя устройства (необязательно)</string>
+    <string name="registration_enter">Войти</string>
+    <string name="registration_code_required">Введите код регистрации</string>
+    <string name="menu_features">Фичи</string>
+
+    <!-- Доступность (contentDescription / liveRegion) -->
+    <string name="cd_logo">Свой тыл</string>
+    <string name="cd_mic_on">Микрофон включён</string>
+    <string name="cd_mic_off">Микрофон выключен</string>
+    <string name="cd_copy">Копировать</string>
+    <string name="cd_delete">Удалить</string>
+    <string name="cd_lock">Защищено биометрией</string>
+
+    <!-- Виджет -->
+    <string name="widget_calendar_name">Календарь Свой тыл</string>
+    <string name="widget_calendar_description">Месяц с записями календаря</string>
+    <string name="widget_list_name">Ближайшие дела</string>
+    <string name="widget_list_description">Список ближайших задач и мероприятий</string>
+</resources>

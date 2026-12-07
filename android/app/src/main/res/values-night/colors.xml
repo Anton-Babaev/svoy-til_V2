@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Тёмная палитра для XML-ресурсов (виджет, уведомления). -->
+<resources>
+    <color name="primary">#BBC3FF</color>
+    <color name="on_primary">#122368</color>
+    <color name="primary_container">#2B3B92</color>
+    <color name="on_primary_container">#DEE0FF</color>
+    <color name="secondary">#C4C5DD</color>
+    <color name="secondary_container">#434559</color>
+    <color name="tertiary">#E2BAD9</color>
+    <color name="surface">#131318</color>
+    <color name="on_surface">#E4E1E9</color>
+    <color name="surface_variant">#46464F</color>
+    <color name="on_surface_variant">#C6C5D0</color>
+    <color name="background">#131318</color>
+    <color name="on_background">#E4E1E9</color>
+    <color name="outline">#90909A</color>
+    <color name="outline_variant">#46464F</color>
+    <color name="error">#FFB4AB</color>
+    <color name="on_error">#690005</color>
+    <color name="error_container">#93000A</color>
+
+    <color name="success">#81C784</color>
+    <color name="warning">#FFB74D</color>
+    <color name="info">#A8C7FA</color>
+
+    <color name="ic_launcher_background">#2B3B92</color>
+    <color name="notification_icon_tint">#BBC3FF</color>
+</resources>

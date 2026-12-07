@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Палитра-токены из 07 §1.2 (HEX). Compose-тема берёт эти же значения из ui.theme.Color.
+     Здесь — для XML-ресурсов: иконка запуска, виджет, уведомления, тема окна. -->
+<resources>
+    <!-- Светлая тема -->
+    <color name="primary">#4355B9</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="primary_container">#DEE0FF</color>
+    <color name="on_primary_container">#00105C</color>
+    <color name="secondary">#5B5D72</color>
+    <color name="secondary_container">#E0E1F9</color>
+    <color name="tertiary">#745470</color>
+    <color name="surface">#FBF8FF</color>
+    <color name="on_surface">#1B1B21</color>
+    <color name="surface_variant">#E3E1EC</color>
+    <color name="on_surface_variant">#46464F</color>
+    <color name="background">#FBF8FF</color>
+    <color name="on_background">#1B1B21</color>
+    <color name="outline">#767680</color>
+    <color name="outline_variant">#C6C5D0</color>
+    <color name="error">#BA1A1A</color>
+    <color name="on_error">#FFFFFF</color>
+    <color name="error_container">#FFDAD6</color>
+
+    <!-- Семантические токены статусов (07 §1.2) -->
+    <color name="success">#2E7D32</color>
+    <color name="warning">#8A4B00</color>
+    <color name="info">#0B57D0</color>
+
+    <!-- Прочее -->
+    <color name="ic_launcher_background">#4355B9</color>
+    <color name="notification_icon_tint">#BBC3FF</color>
+</resources>
