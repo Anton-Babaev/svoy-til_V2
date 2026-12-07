@@ -1,9 +1,6 @@
 """Бэкап контактов (нулевое разглашение: сервер хранит только шифрблок)."""
 from __future__ import annotations
 
-import base64
-import binascii
-
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,24 +9,28 @@ from app.database import get_db
 from app.deps import get_current_device
 from app.models import ContactBackup, Device
 from app.schemas import ContactBackupOut, ContactBackupUpsert
+from app.services.crypto import decode_b64, encode_b64
 
 router = APIRouter(prefix="/contacts", tags=["contacts"])
 
 
 def _decode_b64(value: str, field: str) -> bytes:
+    # Клиент шлёт base64url без padding (java.util.Base64.getUrlEncoder()).
+    # decode_b64 принимает и стандартный, и url-safe алфавит, с/без padding (B-К1).
     try:
-        return base64.b64decode(value, validate=True)
-    except (binascii.Error, ValueError) as exc:
+        return decode_b64(value)
+    except ValueError as exc:
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"Некорректный base64 в поле {field}"
+            status.HTTP_422_UNPROCESSABLE_ENTITY, f"Некорректный base64 в поле {field}"
         ) from exc
 
 
 def _to_out(backup: ContactBackup) -> ContactBackupOut:
+    # Отдаём в том же wire-формате, что и получаем: base64url без padding.
     return ContactBackupOut(
-        ciphertext=base64.b64encode(backup.ciphertext).decode("ascii"),
-        iv=base64.b64encode(backup.iv).decode("ascii"),
-        tag=base64.b64encode(backup.tag).decode("ascii"),
+        ciphertext=encode_b64(backup.ciphertext),
+        iv=encode_b64(backup.iv),
+        tag=encode_b64(backup.tag),
         checksum=backup.checksum,
         updated_at=backup.updated_at,
     )

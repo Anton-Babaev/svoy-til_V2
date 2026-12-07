@@ -67,8 +67,8 @@ class ContactsImporter @Inject constructor(
 
     private val displayNames = mutableMapOf<String, String>()
 
-    /** TODO: полноценная нормализация в E.164 (libphonenumber). */
-    private fun normalizeNumber(number: String): String =
+    /** TODO: полноценная нормализация в E.164 (libphonenumber). Публичный — используется и при восстановлении из бэкапа. */
+    fun normalizeNumber(number: String): String =
         number.filter { it.isDigit() || it == '+' }.let {
             if (it.startsWith("8")) "+7" + it.drop(1) else if (it.startsWith("+")) it else "+$it"
         }

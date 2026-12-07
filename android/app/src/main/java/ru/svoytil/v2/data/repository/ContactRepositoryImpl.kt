@@ -12,6 +12,7 @@ import ru.svoytil.v2.data.remote.api.ApiService
 import ru.svoytil.v2.data.remote.dto.ContactBackupUpsertDto
 import ru.svoytil.v2.data.security.CryptoManager
 import ru.svoytil.v2.domain.model.Contact
+import ru.svoytil.v2.domain.model.ContactPhone
 import ru.svoytil.v2.domain.model.DomainResult
 import ru.svoytil.v2.domain.repository.ContactRepository
 import ru.svoytil.v2.util.ContactsImporter
@@ -54,15 +55,18 @@ class ContactRepositoryImpl @Inject constructor(
         contactDao.upsertPhones(contacts.flatMap { c -> c.phones.map { ContactPhoneEntity.fromDomain(c.id, it) } })
 
         // 2) Zero-knowledge: шифруем слепок и отправляем только шифрблок на сервер.
+        //    Формат слепка: id|имя|телефон;телефон — id нужен для стабильности при восстановлении.
         val plain = contacts.joinToString("\n") { c ->
-            c.displayName + "|" + c.phones.joinToString(";") { it.number }
+            c.id + "|" + c.displayName + "|" + c.phones.joinToString(";") { it.number }
         }
         val encrypted = cryptoManager.encrypt(plain.toByteArray())
+        // B-К1: tag — отдельное поле CryptoManager.EncryptedPayload (не хвост ciphertext);
+        // base64url без padding — сервер принимает именно такой формат.
         val iv = Base64.getUrlEncoder().withoutPadding().encodeToString(encrypted.iv)
         val ciphertext = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(encrypted.ciphertext.dropLast(TAG_BYTES).toByteArray())
+            .encodeToString(encrypted.ciphertext)
         val tag = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(encrypted.ciphertext.takeLast(TAG_BYTES).toByteArray())
+            .encodeToString(encrypted.tag)
 
         return apiCall {
             api.upsertContactsBackup(
@@ -97,14 +101,55 @@ class ContactRepositoryImpl @Inject constructor(
         apiCall { api.getContactsBackup() }.let { r ->
             when (r) {
                 is DomainResult.Success -> {
-                    // TODO: расшифровать шифрблок (AES-256-GCM) и upsert-ить контакты в Room.
-                    DomainResult.Success(Unit)
+                    // B-К1: восстановление из бэкапа (было TODO): расшифровать → распарсить → в Room.
+                    val backup = r.data
+                    val restored = runCatching {
+                        val plain = cryptoManager.decrypt(
+                            CryptoManager.EncryptedPayload(
+                                iv = Base64.getUrlDecoder().decode(backup.iv),
+                                ciphertext = Base64.getUrlDecoder().decode(backup.ciphertext),
+                                tag = Base64.getUrlDecoder().decode(backup.tag),
+                            ),
+                        ).toString(Charsets.UTF_8)
+                        parseBackup(plain)
+                    }.getOrNull()
+                    if (restored == null) {
+                        DomainResult.Error("Не удалось расшифровать бэкап контактов", null)
+                    } else {
+                        contactDao.upsertAll(restored.map { ContactEntity.fromDomain(it) })
+                        contactDao.upsertPhones(
+                            restored.flatMap { c -> c.phones.map { ContactPhoneEntity.fromDomain(c.id, it) } },
+                        )
+                        DomainResult.Success(Unit)
+                    }
                 }
                 is DomainResult.Error -> r
             }
         }
 
-    private companion object {
-        const val TAG_BYTES = 16
-    }
+    /** Разбор слепка «id|имя|тел;тел» (см. importContacts) обратно в контакты. */
+    private fun parseBackup(plain: String): List<Contact> =
+        plain.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val parts = line.split("|", limit = 3)
+                if (parts.size < 3) return@mapNotNull null
+                val (id, name, phonesRaw) = parts
+                Contact(
+                    id = id,
+                    displayName = name,
+                    phones = phonesRaw.split(";")
+                        .filter { it.isNotBlank() }
+                        .mapIndexed { index, number ->
+                            ContactPhone(
+                                number = number,
+                                normalizedNumber = contactsImporter.normalizeNumber(number),
+                                label = null,
+                                isPrimary = index == 0,
+                            )
+                        },
+                )
+            }
+            .toList()
 }

@@ -39,6 +39,8 @@ class FileRepositoryImpl @Inject constructor(
     override suspend fun uploadFile(storedFile: StoredFile, bytes: ByteArray): DomainResult<Unit> {
         // Личные (PERSONAL) — шифруем на устройстве (нулевое разглашение);
         // общие (SHARED) — отправляем как есть (сервер хранит открытый файл).
+        // B-К2: блоб = iv(12) || ciphertext || tag(16) — самодостаточный контейнер,
+        // чтобы файл можно было расшифровать и на новом устройстве (без Room).
         val fileBytes: ByteArray
         var iv: String? = null
         var tag: String? = null
@@ -46,7 +48,7 @@ class FileRepositoryImpl @Inject constructor(
             fileBytes = bytes
         } else {
             val encrypted = cryptoManager.encrypt(bytes)
-            fileBytes = encrypted.ciphertext
+            fileBytes = encrypted.iv + encrypted.ciphertext + encrypted.tag
             iv = Base64.getUrlEncoder().withoutPadding().encodeToString(encrypted.iv)
             tag = Base64.getUrlEncoder().withoutPadding().encodeToString(encrypted.tag)
         }
@@ -105,14 +107,8 @@ class FileRepositoryImpl @Inject constructor(
                 val raw = body.bytes()
                 body.close()
                 // Личные (PERSONAL) — расшифровать; общие (SHARED) — как есть.
-                val content = if (file.scope == "PERSONAL" && file.iv != null && file.tag != null) {
-                    cryptoManager.decrypt(
-                        CryptoManager.EncryptedPayload(
-                            iv = Base64.getUrlDecoder().decode(file.iv),
-                            ciphertext = raw.dropLast(16).toByteArray(),
-                            tag = Base64.getUrlDecoder().decode(file.tag),
-                        ),
-                    )
+                val content = if (file.scope == "PERSONAL") {
+                    decryptPersonalBlob(raw, file)
                 } else {
                     raw
                 }
@@ -133,6 +129,38 @@ class FileRepositoryImpl @Inject constructor(
                 DomainResult.Error(e.message ?: "Не удалось открыть файл", e)
             }
         }
+
+    /**
+     * Расшифровка личного файла (B-К2).
+     * Новый формат: iv(12) || ciphertext || tag(16) — самодостаточный блоб.
+     * Старый формат (до фикса, блоб = ciphertext без tag): iv/tag из Room — работает
+     * только на том же устройстве, где файл загружен.
+     */
+    private fun decryptPersonalBlob(raw: ByteArray, file: StoredFile): ByteArray {
+        if (raw.size >= IV_BYTES + TAG_BYTES) {
+            runCatching {
+                return cryptoManager.decrypt(
+                    CryptoManager.EncryptedPayload(
+                        iv = raw.copyOfRange(0, IV_BYTES),
+                        ciphertext = raw.copyOfRange(IV_BYTES, raw.size - TAG_BYTES),
+                        tag = raw.copyOfRange(raw.size - TAG_BYTES, raw.size),
+                    ),
+                )
+            }
+        }
+        val iv = file.iv
+        val tag = file.tag
+        if (iv != null && tag != null) {
+            return cryptoManager.decrypt(
+                CryptoManager.EncryptedPayload(
+                    iv = Base64.getUrlDecoder().decode(iv),
+                    ciphertext = raw,
+                    tag = Base64.getUrlDecoder().decode(tag),
+                ),
+            )
+        }
+        throw IllegalStateException("Файл нельзя расшифровать (нет ключевых данных) — загрузите его заново")
+    }
 
     private fun String?.toExtension(): String? = when (this?.lowercase()) {
         "image/jpeg", "image/jpg" -> ".jpg"
@@ -160,7 +188,11 @@ class FileRepositoryImpl @Inject constructor(
                         originalName = meta.name,
                         mimeType = meta.mimeType ?: "application/octet-stream",
                         sizeBytes = meta.size,
-                        tag = meta.checksum,
+                        // B-К2: iv/tag на сервере не хранятся — они внутри контейнера блоба.
+                        // В Room их не подменяем (раньше сюда писали SHA-256 файла — баг).
+                        iv = null,
+                        tag = null,
+                        scope = meta.scope ?: "PERSONAL",
                         createdAt = meta.createdAt,
                         updatedAt = meta.updatedAt,
                     ),
@@ -169,6 +201,7 @@ class FileRepositoryImpl @Inject constructor(
         }
 
     private companion object {
-        const val TAG_BYTES = 16
+        const val IV_BYTES = 12   // GCM nonce
+        const val TAG_BYTES = 16  // GCM tag
     }
 }
