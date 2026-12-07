@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.svoytil.v2.R
+import ru.svoytil.v2.domain.model.DomainResult
 import ru.svoytil.v2.domain.model.Message
 import ru.svoytil.v2.domain.model.MessageRole
 import ru.svoytil.v2.domain.repository.ConversationRepository
@@ -131,6 +132,10 @@ class ChatViewModel @Inject constructor(
             ChatIntent.StopRecording -> _state.update { it.copy(recording = false) }
         }
     }
+
+    /** Распознавание для диктовки (SpeechKit с пунктуацией; вызывается из stopMicRecording). */
+    suspend fun transcribe(wavBytes: ByteArray): DomainResult<String> =
+        conversationRepository.transcribe(wavBytes)
 }
 
 @Composable
@@ -308,7 +313,7 @@ private fun startMicRecording(
     }
 }
 
-/** Остановить запись, распознать (Vosk) и вставить текст в поле. */
+/** Остановить запись и вставить распознанный текст в поле (облако → фолбэк локально). */
 private fun stopMicRecording(
     scope: kotlinx.coroutines.CoroutineScope,
     viewModel: ChatViewModel,
@@ -320,8 +325,17 @@ private fun stopMicRecording(
     activeRecordJob?.cancel()
     scope.launch {
         val pcm = withContext(Dispatchers.IO) { session.stop() }
-        val recognized = withContext(Dispatchers.IO) {
-            if (pcm.isEmpty()) "" else LocalSpeechRecognizer.transcribe(context, pcm)
+        if (pcm.isEmpty()) return@launch
+        val wav = ru.svoytil.v2.util.AudioRecorderHelper.pcmToWav(
+            pcm, ru.svoytil.v2.util.AudioRecorderSession.SAMPLE_RATE,
+        )
+        // B-П1(5): сначала облачный SpeechKit (пунктуация, качество выше),
+        // при сбое/пустом результате — локальный Vosk + нормализатор.
+        val recognized = when (val r = viewModel.transcribe(wav)) {
+            is ru.svoytil.v2.domain.model.DomainResult.Success ->
+                r.data.ifBlank { localTranscribeFallback(context, pcm) }
+            is ru.svoytil.v2.domain.model.DomainResult.Error ->
+                localTranscribeFallback(context, pcm)
         }
         if (recognized.isNotBlank()) {
             val current = viewModel.state.value.input
@@ -329,4 +343,12 @@ private fun stopMicRecording(
             viewModel.onIntent(ChatIntent.InputChanged(merged.trim()))
         }
     }
+}
+
+/** Локальный Vosk (офлайн) + нормализация пунктуации/заглавных. */
+private suspend fun localTranscribeFallback(context: android.content.Context, pcm: ByteArray): String {
+    val raw = withContext(Dispatchers.IO) {
+        if (pcm.isEmpty()) "" else LocalSpeechRecognizer.transcribe(context, pcm)
+    }
+    return ru.svoytil.v2.util.TextNormalizer.normalize(raw)
 }

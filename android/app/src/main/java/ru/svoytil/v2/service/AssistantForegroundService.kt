@@ -40,6 +40,9 @@ import ru.svoytil.v2.data.datastore.PreferencesDataStore
 import ru.svoytil.v2.data.remote.api.ApiService
 import ru.svoytil.v2.data.remote.dto.TtsRequestDto
 import ru.svoytil.v2.domain.model.AssistantStatus
+import ru.svoytil.v2.domain.repository.ContactRepository
+import ru.svoytil.v2.ui.navigation.Route
+import ru.svoytil.v2.util.AudioRecorderHelper
 import ru.svoytil.v2.util.VoskModelProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -47,7 +50,8 @@ import javax.inject.Inject
 
 /**
  * Голосовой ассистент — foreground service (микрофон + dataSync).
- * Кодовое слово (Vosk, офлайн) → запись фразы → STT→агент (сервер) → TTS → воспроизведение.
+ * Кодовое слово (Vosk, офлайн) → запись фразы → сначала ЛОКАЛЬНЫЕ кодовые команды
+ * (навигация/звонок/поиск, мгновенно), иначе STT→агент (сервер) → TTS → воспроизведение.
  */
 @AndroidEntryPoint
 class AssistantForegroundService : Service() {
@@ -59,6 +63,12 @@ class AssistantForegroundService : Service() {
 
     @Inject
     lateinit var preferencesDataStore: PreferencesDataStore
+
+    @Inject
+    lateinit var assistantController: AssistantController
+
+    @Inject
+    lateinit var contactRepository: ContactRepository
 
     private var wakeWordJob: Job? = null
     private var recorder: AudioRecord? = null
@@ -100,8 +110,12 @@ class AssistantForegroundService : Service() {
     }
 
     /**
-     * Основной цикл: распознавание кодового слова (офлайн) + захват фразы после активации.
+     * Основной цикл: распознавание кодового слова (офлайн) + захват фразы.
      * Один AudioRecord на весь цикл — без конфликта двух источников звука.
+     *
+     * B-П1(2): Vosk сообщает о кодовом слове с задержкой ~1 с, поэтому к записи
+     * добавляется кольцевой буфер последних PRE_CAPTURE_MS аудио — иначе фраза,
+     * сказанная сразу после кодового слова, не попадала в захват (STT получал тишину).
      */
     private fun startWakeWordLoop(model: Model, wakeWord: String) {
         wakeWordJob = scope.launch {
@@ -128,6 +142,14 @@ class AssistantForegroundService : Service() {
                 var capturing = false
                 var captureStart = 0L
                 val captureStream = ByteArrayOutputStream()
+                // Кольцевой буфер «до кодового слова» (PRE_CAPTURE_MS аудио).
+                val preBuffer = ArrayDeque<ByteArray>()
+                var preBufferBytes = 0
+                // VAD: адаптивный порог по шумовому полу — окончание речи заканчивает запись.
+                var noiseRms = 1000.0
+                var voiceThreshold = 1000.0
+                var speechDetected = false
+                var lastVoiceAt = 0L
 
                 while (isActive) {
                     val read = rec.read(buffer, 0, buffer.size)
@@ -137,13 +159,34 @@ class AssistantForegroundService : Service() {
 
                     if (capturing) {
                         captureStream.write(buffer, 0, read)
-                        if (System.currentTimeMillis() - captureStart >= CAPTURE_MS) {
+                        val now = System.currentTimeMillis()
+                        val rms = rmsOf(buffer, read)
+                        if (rms > voiceThreshold) lastVoiceAt = now
+                        // B-П1(3): заканчиваем запись после паузы (VAD), а не ждём полные 15 с —
+                        // иначе ответ приходил с задержкой в десятки секунд.
+                        val elapsed = now - captureStart
+                        if (elapsed >= CAPTURE_MS || (now - lastVoiceAt) >= END_SILENCE_MS) {
                             capturing = false
-                            val wav = pcmToWav(captureStream.toByteArray(), SAMPLE_RATE)
+                            val pcm = captureStream.toByteArray()
                             captureStream.reset()
-                            processCaptured(wav)
+                            preBuffer.clear()
+                            preBufferBytes = 0
+                            speechDetected = false
+                            processCaptured(pcm)
                         }
                     } else {
+                        // Оценка шумового пола + порог голоса (только пока не пишем).
+                        val rms = rmsOf(buffer, read)
+                        noiseRms = noiseRms * 0.95 + rms * 0.05
+                        voiceThreshold = maxOf(noiseRms * 3.0, 300.0)
+
+                        // Пополняем pre-buffer и обрезаем до PRE_CAPTURE_MS.
+                        preBuffer.addLast(buffer.copyOf(read))
+                        preBufferBytes += read
+                        while (preBufferBytes > PRE_CAPTURE_BYTES && preBuffer.isNotEmpty()) {
+                            preBufferBytes -= preBuffer.removeFirst().size
+                        }
+
                         val partial = recognizer.getPartialResult()
                         val now = System.currentTimeMillis()
                         if (partial != null &&
@@ -153,7 +196,13 @@ class AssistantForegroundService : Service() {
                             lastWakeAt = now
                             capturing = true
                             captureStart = now
+                            speechDetected = true
+                            lastVoiceAt = now  // кодовое слово только что звучало
                             _status.value = AssistantStatus.PROCESSING
+                            // Сначала пишем аудио ДО кодового слова, затем живой поток.
+                            preBuffer.forEach { captureStream.write(it, 0, it.size) }
+                            preBuffer.clear()
+                            preBufferBytes = 0
                         }
                     }
                 }
@@ -166,9 +215,25 @@ class AssistantForegroundService : Service() {
         }
     }
 
-    /** Отправить записанную фразу на сервер (STT→агент) и озвучить ответ (TTS). */
-    private suspend fun processCaptured(wav: ByteArray) {
+    /**
+     * Обработка захваченной фразы (PCM):
+     * 1) локальные кодовые команды (офлайн, мгновенно): навигация/звонок/поиск;
+     * 2) иначе облачный путь: STT → агент → TTS.
+     */
+    private suspend fun processCaptured(pcm: ByteArray) {
+        // B-П1(4): локальные кодовые фразы — мгновенный отклик без облака.
+        val localText = withContext(Dispatchers.IO) { transcribeLocally(pcm) }
+        val command = matchLocalTrigger(localText)
+        if (command != null) {
+            _status.value = AssistantStatus.SPEAKING
+            playCanned(command.asset)
+            assistantController.emitAction(command.action)
+            _status.value = AssistantStatus.LISTENING
+            return
+        }
+
         try {
+            val wav = AudioRecorderHelper.pcmToWav(pcm, SAMPLE_RATE)
             val part = MultipartBody.Part.createFormData(
                 "file",
                 "command.wav",
@@ -181,10 +246,110 @@ class AssistantForegroundService : Service() {
             _status.value = AssistantStatus.SPEAKING
             val ttsResp = api.tts(TtsRequestDto(text = audioResp.reply))
             withContext(Dispatchers.IO) { playAudio(ttsResp.bytes()) }
+        } catch (e: retrofit2.HttpException) {
+            // B-П1(2): речь не распозналась (422) — вместо тишины подсказываем голосом.
+            if (e.code() == 422) {
+                _status.value = AssistantStatus.SPEAKING
+                playCanned("didnt_hear")
+            }
         } catch (e: Exception) {
             // Сбой голосового цикла — возвращаемся к прослушиванию (в проде — логирование).
         } finally {
             _status.value = AssistantStatus.LISTENING
+        }
+    }
+
+    /** Локальная транскрипция тем же Vosk-моделью, что и wake word (офлайн). */
+    private fun transcribeLocally(pcm: ByteArray): String {
+        val model = voskModel ?: return ""
+        return runCatching {
+            val r = Recognizer(model, SAMPLE_RATE.toFloat())
+            try {
+                r.acceptWaveForm(pcm, pcm.size)
+                val final = parseVoskText(r.finalResult)
+                final.ifBlank { parseVoskText(r.partialResult) }
+            } finally {
+                runCatching { r.close() }
+            }
+        }.getOrDefault("")
+    }
+
+    private fun parseVoskText(json: String): String =
+        Regex("\"text\"\\s*:\\s*\"(.*?)(?<!\\\\)\"").find(json)
+            ?.groupValues?.getOrNull(1)
+            ?.replace("\\\"", "\"")
+            ?.replace("\\n", " ")
+            .orEmpty()
+
+    /** Локальная команда: имя mp3-заготовки + действие для UI. */
+    private data class LocalCommand(val asset: String, val action: AssistantAction)
+
+    /** Сопоставление фразы локальной команде (нормализованный текст). */
+    private suspend fun matchLocalTrigger(rawText: String): LocalCommand? {
+        val text = rawText.lowercase().trim()
+            .replace(Regex("[.,!?]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (text.isBlank()) return null
+
+        // «позвони имя»
+        if (text.startsWith("позвони") && text.length > "позвони".length) {
+            val name = text.removePrefix("позвони").trim()
+            val phone = findContactPhone(name)
+            if (phone != null) return LocalCommand("calling", AssistantAction.Dial(phone))
+            return null // контакт не найден — пусть ответит облачный агент
+        }
+
+        // «найди …» / «поиск …» → экран поиска с запросом
+        if (text.startsWith("найди") || text.startsWith("поиск")) {
+            val q = text.removePrefix("найди").removePrefix("поиск").trim()
+            return LocalCommand("searching", AssistantAction.Navigate(Route.Search(q)))
+        }
+
+        return when {
+            text.contains("создай напоминание") || text.contains("напомни") ->
+                LocalCommand("creating_reminder", AssistantAction.Navigate(Route.CalendarCreate("REMINDER")))
+            text.contains("создай событие") || text.contains("добавь встречу") || text.contains("создай встречу") ->
+                LocalCommand("creating_event", AssistantAction.Navigate(Route.CalendarCreate("EVENT")))
+            text.contains("создай мероприятие") || text.contains("создадим мероприятие") ->
+                LocalCommand("creating_meeting", AssistantAction.Navigate(Route.ContentCreate("EVENT")))
+            text.contains("создай новость") || text.contains("создадим новость") ->
+                LocalCommand("creating_news", AssistantAction.Navigate(Route.ContentCreate("NEWS")))
+            text.contains("создай проект") || text.contains("создадим проект") ->
+                LocalCommand("creating_project", AssistantAction.Navigate(Route.ContentCreate("PROJECT")))
+            text.contains("меру поддержки") || text.contains("создай меру") ->
+                LocalCommand("creating_measure", AssistantAction.Navigate(Route.ContentCreate("SUPPORT_MEASURE")))
+            text.contains("открой календарь") || text == "календарь" ->
+                LocalCommand("opened_calendar", AssistantAction.Navigate(Route.Calendar))
+            text.contains("открой контакты") || text == "контакты" ->
+                LocalCommand("opened_contacts", AssistantAction.Navigate(Route.Contacts))
+            text.contains("открой секреты") || text == "секреты" ->
+                LocalCommand("opened_secrets", AssistantAction.Navigate(Route.Secrets))
+            text.contains("открой документы") || text == "документы" ->
+                LocalCommand("opened_documents", AssistantAction.Navigate(Route.Documents))
+            else -> null
+        }
+    }
+
+    /** Поиск номера телефона контакта по имени (локально, без облака). */
+    private suspend fun findContactPhone(name: String): String? {
+        val contacts = contactRepository.observeContacts().first()
+        val contact = contacts.firstOrNull { it.displayName.contains(name, ignoreCase = true) }
+            ?: contacts.firstOrNull { it.phones.any { p -> p.number.contains(name) } }
+        return contact?.phones?.firstOrNull()?.number
+    }
+
+    /** Мгновенное воспроизведение заготовки из assets (без сети и синтеза). */
+    private suspend fun playCanned(assetName: String) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val afd = assets.openFd("voice/$assetName.mp3")
+                val player = MediaPlayer()
+                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                player.prepare()
+                player.setOnCompletionListener { it.release() }
+                player.start()
+            }
         }
     }
 
@@ -203,43 +368,17 @@ class AssistantForegroundService : Service() {
         }
     }
 
-    /** PCM 16-bit mono → WAV (44-байтовый заголовок + данные). */
-    private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
-        val header = ByteArray(44)
-        val channels = 1
-        val bitsPerSample = 16
-        val byteRate = sampleRate * channels * bitsPerSample / 8
-        val blockAlign = channels * bitsPerSample / 8
-        val dataSize = pcm.size
-        val chunkSize = 36 + dataSize
-
-        "RIFF".toByteArray(Charsets.US_ASCII).copyInto(header, 0)
-        header[4] = (chunkSize and 0xFF).toByte()
-        header[5] = ((chunkSize shr 8) and 0xFF).toByte()
-        header[6] = ((chunkSize shr 16) and 0xFF).toByte()
-        header[7] = ((chunkSize shr 24) and 0xFF).toByte()
-        "WAVE".toByteArray(Charsets.US_ASCII).copyInto(header, 8)
-        "fmt ".toByteArray(Charsets.US_ASCII).copyInto(header, 12)
-        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0
-        header[20] = 1; header[21] = 0
-        header[22] = channels.toByte(); header[23] = 0
-        header[24] = (sampleRate and 0xFF).toByte()
-        header[25] = ((sampleRate shr 8) and 0xFF).toByte()
-        header[26] = ((sampleRate shr 16) and 0xFF).toByte()
-        header[27] = ((sampleRate shr 24) and 0xFF).toByte()
-        header[28] = (byteRate and 0xFF).toByte()
-        header[29] = ((byteRate shr 8) and 0xFF).toByte()
-        header[30] = ((byteRate shr 16) and 0xFF).toByte()
-        header[31] = ((byteRate shr 24) and 0xFF).toByte()
-        header[32] = blockAlign.toByte(); header[33] = 0
-        header[34] = bitsPerSample.toByte(); header[35] = 0
-        "data".toByteArray(Charsets.US_ASCII).copyInto(header, 36)
-        header[40] = (dataSize and 0xFF).toByte()
-        header[41] = ((dataSize shr 8) and 0xFF).toByte()
-        header[42] = ((dataSize shr 16) and 0xFF).toByte()
-        header[43] = ((dataSize shr 24) and 0xFF).toByte()
-
-        return header + pcm
+    /** RMS 16-бит little-endian PCM (для VAD-детектора тишины, B-П1(3)). */
+    private fun rmsOf(buffer: ByteArray, len: Int): Double {
+        var sum = 0.0
+        var i = 0
+        while (i + 1 < len) {
+            val sample = (buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)
+            sum += sample.toDouble() * sample
+            i += 2
+        }
+        val count = len / 2
+        return if (count == 0) 0.0 else Math.sqrt(sum / count)
     }
 
     override fun onDestroy() {
@@ -299,6 +438,11 @@ class AssistantForegroundService : Service() {
         private const val WAKE_COOLDOWN_MS = 5_000L
         // B-С3: 15 с — длинная фраза не обрезается (было 5 с); VAD-детектор тишины — в бэклоге.
         private const val CAPTURE_MS = 15_000L
+        // B-П1(2): аудио ДО кодового слова (Vosk сообщает о нём с задержкой ~1 с).
+        private const val PRE_CAPTURE_MS = 5_000
+        private const val PRE_CAPTURE_BYTES = SAMPLE_RATE * 2 * PRE_CAPTURE_MS / 1000
+        // B-П1(3): пауза после речи, по которой запись завершается (VAD) — вместо полных 15 с.
+        private const val END_SILENCE_MS = 1_800L
 
         private val _status = MutableStateFlow(AssistantStatus.OFF)
         val status: StateFlow<AssistantStatus> = _status.asStateFlow()

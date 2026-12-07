@@ -82,6 +82,45 @@ object AudioRecorderHelper {
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
+    /** PCM 16-bit mono → WAV (44-байтовый RIFF-заголовок + данные). */
+    fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
+        val header = ByteArray(44)
+        val channels = 1
+        val bitsPerSample = 16
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        val blockAlign = channels * bitsPerSample / 8
+        val dataSize = pcm.size
+        val chunkSize = 36 + dataSize
+
+        "RIFF".toByteArray(Charsets.US_ASCII).copyInto(header, 0)
+        header[4] = (chunkSize and 0xFF).toByte()
+        header[5] = ((chunkSize shr 8) and 0xFF).toByte()
+        header[6] = ((chunkSize shr 16) and 0xFF).toByte()
+        header[7] = ((chunkSize shr 24) and 0xFF).toByte()
+        "WAVE".toByteArray(Charsets.US_ASCII).copyInto(header, 8)
+        "fmt ".toByteArray(Charsets.US_ASCII).copyInto(header, 12)
+        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0
+        header[20] = 1; header[21] = 0
+        header[22] = channels.toByte(); header[23] = 0
+        header[24] = (sampleRate and 0xFF).toByte()
+        header[25] = ((sampleRate shr 8) and 0xFF).toByte()
+        header[26] = ((sampleRate shr 16) and 0xFF).toByte()
+        header[27] = ((sampleRate shr 24) and 0xFF).toByte()
+        header[28] = (byteRate and 0xFF).toByte()
+        header[29] = ((byteRate shr 8) and 0xFF).toByte()
+        header[30] = ((byteRate shr 16) and 0xFF).toByte()
+        header[31] = ((byteRate shr 24) and 0xFF).toByte()
+        header[32] = blockAlign.toByte(); header[33] = 0
+        header[34] = bitsPerSample.toByte(); header[35] = 0
+        "data".toByteArray(Charsets.US_ASCII).copyInto(header, 36)
+        header[40] = (dataSize and 0xFF).toByte()
+        header[41] = ((dataSize shr 8) and 0xFF).toByte()
+        header[42] = ((dataSize shr 16) and 0xFF).toByte()
+        header[43] = ((dataSize shr 24) and 0xFF).toByte()
+
+        return header + pcm
+    }
+
     /** Однократная запись до [maxMs] мс → сырой PCM. */
     fun recordPcm(maxMs: Int = 45_000): Pcm {
         val bufferSize = AudioRecord.getMinBufferSize(

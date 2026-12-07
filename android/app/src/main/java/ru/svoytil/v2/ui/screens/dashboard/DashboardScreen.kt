@@ -178,7 +178,7 @@ fun DashboardScreen(
             ) {
                 // Строка поиска (открывает экран поиска)
                 Surface(
-                    onClick = { onNavigate(Route.Search) },
+                    onClick = { onNavigate(Route.Search()) },
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceVariant,

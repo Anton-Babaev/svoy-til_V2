@@ -48,7 +48,16 @@ fun AppNavGraph(
         composable(Route.Dashboard.pattern) {
             DashboardScreen(onNavigate = navigate)
         }
-        composable(Route.Search.pattern) {
+        composable(
+            route = Route.Search.PATTERN,
+            arguments = listOf(
+                navArgument(Route.Search.ARG_QUERY) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
             SearchScreen(onBack = back, onNavigate = navigate)
         }
         composable(Route.ContentList.pattern) {

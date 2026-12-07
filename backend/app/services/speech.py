@@ -116,20 +116,24 @@ def _parse_stt_json(raw: str) -> str:
     return " ".join(parts).strip()
 
 
-async def transcribe(audio: bytes, mime: str = "audio/x-wav") -> str:
+async def transcribe(audio: bytes, mime: str = "audio/x-wav", *, punctuation: bool = False) -> str:
     """Распознать речь (STT v1, raw LPCM). Возвращает текст."""
     if not settings.speechkit_api_key or not settings.speechkit_folder_id:
         raise SpeechError("SpeechKit не настроен (SPEECHKIT_API_KEY/SPEECHKIT_FOLDER_ID)")
     pcm = _strip_wav_header(audio)
+    params: dict[str, object] = {
+        "folderId": settings.speechkit_folder_id,
+        "lang": "ru-RU",
+        "format": "lpcm",
+        "sampleRateHertz": STT_SAMPLE_RATE_HZ,
+    }
+    if punctuation:
+        # Пунктуация для диктовки в чате (STT v1 поддерживает параметр).
+        params["punctuation"] = "true"
     resp = await _post(
         "STT",
         STT_URL,
-        params={
-            "folderId": settings.speechkit_folder_id,
-            "lang": "ru-RU",
-            "format": "lpcm",
-            "sampleRateHertz": STT_SAMPLE_RATE_HZ,
-        },
+        params=params,
         headers=_auth_headers(),
         content=pcm,
     )

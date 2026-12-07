@@ -212,3 +212,45 @@ def test_parse_stt_v1_result():
     assert speech_mod._parse_stt_json('{"result":"привет"}') == "привет"
     assert speech_mod._parse_stt_json('{"result":""}') == ""
     assert speech_mod._parse_stt_json("not-json") == ""
+
+
+# --- /assistant/transcribe (диктовка в чате, пунктуация) ---
+
+
+async def test_transcribe_returns_text(client, device_headers, monkeypatch):
+    calls: dict = {}
+
+    async def fake_transcribe(audio: bytes, mime: str = "audio/x-wav", *, punctuation: bool = False) -> str:
+        calls["punctuation"] = punctuation
+        return "Привет, как дела?"
+
+    monkeypatch.setattr(speech_mod, "transcribe", fake_transcribe)
+    resp = await client.post(
+        "/api/v1/assistant/transcribe",
+        headers=device_headers,
+        files={"file": ("s.wav", b"\x00" * 100, "audio/wav")},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["text"] == "Привет, как дела?"
+    assert calls["punctuation"] is True
+
+
+async def test_transcribe_empty_result_422(client, device_headers, monkeypatch):
+    async def fake_transcribe(audio: bytes, mime: str = "audio/x-wav", *, punctuation: bool = False) -> str:
+        return ""
+
+    monkeypatch.setattr(speech_mod, "transcribe", fake_transcribe)
+    resp = await client.post(
+        "/api/v1/assistant/transcribe",
+        headers=device_headers,
+        files={"file": ("s.wav", b"\x00" * 100, "audio/wav")},
+    )
+    assert resp.status_code == 422, resp.text
+
+
+async def test_transcribe_requires_auth(client):
+    resp = await client.post(
+        "/api/v1/assistant/transcribe",
+        files={"file": ("s.wav", b"\x00" * 100, "audio/wav")},
+    )
+    assert resp.status_code == 401

@@ -96,6 +96,8 @@ interface ConversationRepository {
     fun observeMessages(conversationId: String): Flow<List<Message>>
     suspend fun sendMessage(conversationId: String, content: String): DomainResult<Message>
     suspend fun sendAudio(conversationId: String, wavBytes: ByteArray): DomainResult<Message>
+    /** Только распознавание (SpeechKit с пунктуацией) для диктовки в чате. */
+    suspend fun transcribe(wavBytes: ByteArray): DomainResult<String>
     /** Одноразовый сигнал: после «отправь на генерацию» — перейти на согласование. */
     fun observeApprovalTrigger(): Flow<Boolean>
     suspend fun clearConversation(conversationId: String)

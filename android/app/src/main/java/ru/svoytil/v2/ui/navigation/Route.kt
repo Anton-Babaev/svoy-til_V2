@@ -13,8 +13,12 @@ sealed class Route(val pattern: String) {
         override fun route() = pattern
     }
 
-    data object Search : Route("search") {
-        override fun route() = pattern
+    data class Search(val query: String = "") : Route("search?query={query}") {
+        override fun route() = if (query.isBlank()) "search" else "search?query=" + android.net.Uri.encode(query)
+        companion object {
+            const val ARG_QUERY = "query"
+            const val PATTERN = "search?query={query}"
+        }
     }
 
     data object ContentList : Route("content/list") {

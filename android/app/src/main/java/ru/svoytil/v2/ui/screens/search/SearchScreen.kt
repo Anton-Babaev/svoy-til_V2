@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -55,9 +56,13 @@ class SearchViewModel @Inject constructor(
     contactRepository: ContactRepository,
     calendarRepository: CalendarRepository,
     contentRepository: ContentRepository,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    private val query = MutableStateFlow("")
+    // B-П1(4): стартовый запрос из голосовой команды «найди …».
+    private val query = MutableStateFlow(
+        savedStateHandle.get<String>(ru.svoytil.v2.ui.navigation.Route.Search.ARG_QUERY).orEmpty(),
+    )
 
     val state = combine(
         query,

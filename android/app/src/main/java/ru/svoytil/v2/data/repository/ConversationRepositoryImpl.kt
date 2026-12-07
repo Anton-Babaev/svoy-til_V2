@@ -102,6 +102,23 @@ class ConversationRepositoryImpl @Inject constructor(
         }
     }
 
+    /** Только распознавание (SpeechKit, с пунктуацией) — диктовка в чате. */
+    override suspend fun transcribe(wavBytes: ByteArray): DomainResult<String> {
+        val part = MultipartBody.Part.createFormData(
+            "file",
+            "voice.wav",
+            wavBytes.toRequestBody("audio/wav".toMediaType()),
+        )
+        return apiCall {
+            api.transcribe(part)
+        }.let { result ->
+            when (result) {
+                is DomainResult.Success -> DomainResult.Success(result.data.text)
+                is DomainResult.Error -> result
+            }
+        }
+    }
+
     override suspend fun sendAudio(conversationId: String, wavBytes: ByteArray): DomainResult<Message> {
         conversationDao.upsertConversation(
             ConversationEntity(id = conversationId, startedAt = nowIso()),

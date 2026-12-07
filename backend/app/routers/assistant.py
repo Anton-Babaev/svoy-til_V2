@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import structlog
+
 from app.database import get_db
 from app.deps import get_current_device
 from app.models import Conversation, Device, Message, MessageRole
@@ -16,6 +18,8 @@ from app.schemas import CommandRequest, CommandResponse
 from app.services import speech
 from app.services.agent import process_command
 from app.services.llm import DeepSeekError
+
+log = structlog.get_logger()
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -61,9 +65,51 @@ class TtsRequest(BaseModel):
     voice: str = "zahar"
 
 
+class TranscribeResponse(BaseModel):
+    text: str
+
+
 # Максимальный размер аудиофайла для STT (B-В4: защита от OOM и злоупотреблений).
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 МБ
 SPEECH_LIMIT = 20                    # вызовов SpeechKit в минуту на устройство
+
+
+@router.post("/transcribe", response_model=TranscribeResponse)
+async def transcribe(
+    file: UploadFile = File(...),
+    device: Device = Depends(get_current_device),
+) -> TranscribeResponse:
+    """Только распознавание (без агента) — для диктовки в чате (пунктуация включена)."""
+    if not speech_limiter.allow(device.id, limit=SPEECH_LIMIT, window=60):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Слишком много запросов распознавания. Попробуйте позже"
+        )
+
+    audio_bytes = await file.read(MAX_AUDIO_BYTES + 1)
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Аудиофайл слишком большой (лимит {MAX_AUDIO_BYTES // (1024 * 1024)} МБ)",
+        )
+    if not audio_bytes:
+        log.warning("stt_empty_file", device_id=device.id)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Пустой аудиофайл")
+
+    try:
+        text = await speech.transcribe(
+            audio_bytes, file.content_type or "audio/x-wav", punctuation=True
+        )
+    except speech.SpeechError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    if not text:
+        log.warning(
+            "stt_empty_result",
+            device_id=device.id,
+            audio_bytes=len(audio_bytes),
+            content_type=file.content_type,
+        )
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Не удалось распознать речь")
+    return TranscribeResponse(text=text)
 
 
 @router.post("/command", response_model=CommandResponse)
@@ -203,6 +249,7 @@ async def audio(
             f"Аудиофайл слишком большой (лимит {MAX_AUDIO_BYTES // (1024 * 1024)} МБ)",
         )
     if not audio_bytes:
+        log.warning("stt_empty_file", device_id=device.id)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Пустой аудиофайл")
 
     try:
@@ -210,6 +257,14 @@ async def audio(
     except speech.SpeechError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     if not text:
+        # Диагностика B-П1: фиксируем размер и тип аудио, чтобы отличать
+        # «молчание/короткая запись» от реальной проблемы распознавания.
+        log.warning(
+            "stt_empty_result",
+            device_id=device.id,
+            audio_bytes=len(audio_bytes),
+            content_type=file.content_type,
+        )
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Не удалось распознать речь")
 
     if conversation_id:

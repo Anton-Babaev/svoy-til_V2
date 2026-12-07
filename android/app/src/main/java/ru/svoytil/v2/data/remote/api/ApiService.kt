@@ -57,6 +57,7 @@ import ru.svoytil.v2.data.remote.dto.SettingOutDto
 import ru.svoytil.v2.data.remote.dto.SettingValueDto
 import ru.svoytil.v2.data.remote.dto.SyncAckRequestDto
 import ru.svoytil.v2.data.remote.dto.SyncChangesOutDto
+import ru.svoytil.v2.data.remote.dto.TranscribeResponseDto
 import ru.svoytil.v2.data.remote.dto.TtsRequestDto
 import ru.svoytil.v2.data.remote.dto.UpdatesLatestOutDto
 
@@ -234,6 +235,10 @@ interface ApiService {
         // B-В1: continuation существующего диалога (иначе каждая фраза — новая сессия)
         @Part("conversation_id") conversationId: okhttp3.RequestBody? = null,
     ): AudioResponseDto
+
+    @Multipart
+    @POST("assistant/transcribe")
+    suspend fun transcribe(@Part file: MultipartBody.Part): TranscribeResponseDto
 
     @POST("assistant/tts")
     suspend fun tts(@Body body: TtsRequestDto): ResponseBody
