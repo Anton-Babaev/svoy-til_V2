@@ -99,6 +99,7 @@ fun DashboardScreen(
         drawerContent = {
             ModalDrawerSheet {
                 DashboardDrawerContent(
+                    onApprovalCount = state.onApprovalCount,
                     onNavigate = { route ->
                         scope.launch { drawerState.close() }
                         onNavigate(route)
@@ -178,17 +179,12 @@ fun DashboardScreen(
 
                 Spacer(Modifier.weight(1f))
 
-                // Кнопка «На согласовании (N)»
+                // Кнопка «Календарь»
                 FilledTonalButton(
-                    onClick = { onNavigate(Route.ContentApproval) },
+                    onClick = { onNavigate(Route.Calendar) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        stringResource(
-                            R.string.dashboard_approvals,
-                            state.onApprovalCount,
-                        ),
-                    )
+                    Text(stringResource(R.string.menu_calendar))
                 }
 
                 // Создать контент
@@ -237,7 +233,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun DashboardDrawerContent(onNavigate: (Route) -> Unit) {
+private fun DashboardDrawerContent(onApprovalCount: Int, onNavigate: (Route) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
             stringResource(R.string.app_name),
@@ -245,6 +241,9 @@ private fun DashboardDrawerContent(onNavigate: (Route) -> Unit) {
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
         )
         HorizontalDivider()
+        DrawerItem(stringResource(R.string.dashboard_approvals, onApprovalCount)) {
+            onNavigate(Route.ContentApproval)
+        }
         DrawerItem(stringResource(R.string.menu_calendar)) { onNavigate(Route.Calendar) }
         DrawerItem(stringResource(R.string.menu_contacts)) { onNavigate(Route.Contacts) }
         DrawerItem(stringResource(R.string.menu_secrets)) { onNavigate(Route.Secrets) }
