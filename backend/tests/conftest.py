@@ -54,15 +54,17 @@ def device_name() -> str:
 @pytest.fixture(autouse=True)
 def _reset_rate_limiters():
     """Сбрасывает in-memory rate-limitеры перед каждым тестом (изоляция тестов)."""
-    from app.rate_limit import command_limiter, register_limiter, speech_limiter
+    from app.rate_limit import command_limiter, diagnostics_limiter, register_limiter, speech_limiter
 
     register_limiter.reset()
     command_limiter.reset()
     speech_limiter.reset()
+    diagnostics_limiter.reset()
     yield
     register_limiter.reset()
     command_limiter.reset()
     speech_limiter.reset()
+    diagnostics_limiter.reset()
 
 
 @pytest_asyncio.fixture

@@ -184,6 +184,17 @@
     <string name="settings_dark_theme">Тёмная тема</string>
     <string name="settings_features">Фичи</string>
     <string name="settings_update">Обновление приложения</string>
+    <string name="settings_diagnostics">Диагностика</string>
+    <string name="diag_title">Диагностика</string>
+    <string name="diag_description">Лог событий приложения. Если что-то работает не так — нажмите «Отправить разработчику»: лог уйдёт на сервер, и баг починят быстрее.</string>
+    <string name="diag_audio_toggle">Сохранять последнюю голосовую команду (WAV)</string>
+    <string name="diag_audio_toggle_hint">В отчёт добавится запись того, что услышал микрофон. Это ваша голосовая запись — включайте только для диагностики.</string>
+    <string name="diag_send">Отправить разработчику</string>
+    <string name="diag_sending">Отправка…</string>
+    <string name="diag_sent">Отправлено — разработчик увидит отчёт</string>
+    <string name="diag_send_error">Не удалось отправить</string>
+    <string name="diag_refresh">Обновить</string>
+    <string name="diag_log_empty">Лог пока пуст — попользуйтесь приложением</string>
     <string name="settings_theme_system">Системная</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Тёмная</string>

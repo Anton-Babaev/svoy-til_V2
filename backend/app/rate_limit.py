@@ -39,3 +39,5 @@ register_limiter = SlidingWindowLimiter()
 command_limiter = SlidingWindowLimiter()
 # 20 вызовов платного SpeechKit (STT/TTS суммарно) в минуту с одного устройства (B-В4).
 speech_limiter = SlidingWindowLimiter()
+# 6 диагностических отчётов в минуту с устройства (защита от спама файлами).
+diagnostics_limiter = SlidingWindowLimiter()

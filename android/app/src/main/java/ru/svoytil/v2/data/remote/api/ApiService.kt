@@ -240,6 +240,14 @@ interface ApiService {
     @POST("assistant/transcribe")
     suspend fun transcribe(@Part file: MultipartBody.Part): TranscribeResponseDto
 
+    // ===================== diagnostics =====================
+    @Multipart
+    @POST("diagnostics")
+    suspend fun sendDiagnostics(
+        @Part("log_text") logText: okhttp3.RequestBody,
+        @Part audio: MultipartBody.Part? = null,
+    ): JsonObject
+
     @POST("assistant/tts")
     suspend fun tts(@Body body: TtsRequestDto): ResponseBody
 

@@ -326,16 +326,21 @@ private fun stopMicRecording(
     scope.launch {
         val pcm = withContext(Dispatchers.IO) { session.stop() }
         if (pcm.isEmpty()) return@launch
+        ru.svoytil.v2.util.AppLog.d("Chat", "dictation pcm=${pcm.size}B")
         val wav = ru.svoytil.v2.util.AudioRecorderHelper.pcmToWav(
             pcm, ru.svoytil.v2.util.AudioRecorderSession.SAMPLE_RATE,
         )
         // B-П1(5): сначала облачный SpeechKit (пунктуация, качество выше),
         // при сбое/пустом результате — локальный Vosk + нормализатор.
         val recognized = when (val r = viewModel.transcribe(wav)) {
-            is ru.svoytil.v2.domain.model.DomainResult.Success ->
+            is ru.svoytil.v2.domain.model.DomainResult.Success -> {
+                ru.svoytil.v2.util.AppLog.d("Chat", "cloud STT ok='${r.data}'")
                 r.data.ifBlank { localTranscribeFallback(context, pcm) }
-            is ru.svoytil.v2.domain.model.DomainResult.Error ->
+            }
+            is ru.svoytil.v2.domain.model.DomainResult.Error -> {
+                ru.svoytil.v2.util.AppLog.e("Chat", "cloud STT failed: ${r.message}")
                 localTranscribeFallback(context, pcm)
+            }
         }
         if (recognized.isNotBlank()) {
             val current = viewModel.state.value.input

@@ -48,6 +48,7 @@ class UpdateDownloadManager @Inject constructor(
             // Сразу показываем начало (иначе пока идёт connect выглядит как «ничего не происходит»).
             _state.value = UpdateDownloadState.Downloading(0f, 0L, 0L)
             var lastEmitMs = 0L
+            var lastLogPercent = -1
             when (val r = updateRepository.downloadApk(update) { downloaded, total ->
                 val now = System.currentTimeMillis()
                 // B-обновление: кадры не реже 50 мс (раньше 2%/100 мс — на быстром
@@ -58,18 +59,28 @@ class UpdateDownloadManager @Inject constructor(
                 lastEmitMs = now
                 val frac = if (total > 0) downloaded.toFloat() / total else 0f
                 _state.value = UpdateDownloadState.Downloading(frac, downloaded, total)
+                if (total > 0) {
+                    val p = (frac * 100).toInt().coerceIn(0, 100)
+                    if (p / 20 != lastLogPercent / 20 || p >= 100) {
+                        lastLogPercent = p
+                        ru.svoytil.v2.util.AppLog.d("Update", "download $p% ($downloaded/$total)")
+                    }
+                }
             }) {
                 is DomainResult.Success -> {
                     val verified = updateRepository.verifySha256(update)
                     val ok = (verified as? DomainResult.Success)?.data == true
+                    ru.svoytil.v2.util.AppLog.d("Update", "download done, sha=$ok")
                     _state.value = if (ok) {
                         UpdateDownloadState.Done(updateRepository.getApkUri())
                     } else {
                         UpdateDownloadState.Error("Контрольная сумма SHA-256 не совпала")
                     }
                 }
-                is DomainResult.Error ->
+                is DomainResult.Error -> {
+                    ru.svoytil.v2.util.AppLog.e("Update", "download failed: ${r.message}")
                     _state.value = UpdateDownloadState.Error(r.message ?: "Ошибка загрузки")
+                }
             }
         }
     }

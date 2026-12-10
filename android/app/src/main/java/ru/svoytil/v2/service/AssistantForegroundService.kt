@@ -42,6 +42,7 @@ import ru.svoytil.v2.data.remote.dto.TtsRequestDto
 import ru.svoytil.v2.domain.model.AssistantStatus
 import ru.svoytil.v2.domain.repository.ContactRepository
 import ru.svoytil.v2.ui.navigation.Route
+import ru.svoytil.v2.util.AppLog
 import ru.svoytil.v2.util.AudioRecorderHelper
 import ru.svoytil.v2.util.VoskModelProvider
 import java.io.ByteArrayOutputStream
@@ -81,6 +82,8 @@ class AssistantForegroundService : Service() {
     /** Пока ассистент говорит — не слушаем wake-word (иначе слышит сам себя → «два голоса»). */
     @Volatile
     private var isSpeaking = false
+
+    private val TAG = "Voice"
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -210,6 +213,7 @@ class AssistantForegroundService : Service() {
                             speechDetected = true
                             lastVoiceAt = now  // кодовое слово только что звучало
                             _status.value = AssistantStatus.PROCESSING
+                            AppLog.d(TAG, "wake detected, partial=$partial")
                             // Сначала пишем аудио ДО кодового слова, затем живой поток.
                             preBuffer.forEach { captureStream.write(it, 0, it.size) }
                             preBuffer.clear()
@@ -232,10 +236,23 @@ class AssistantForegroundService : Service() {
      * 2) иначе облачный путь: STT → агент → TTS.
      */
     private suspend fun processCaptured(pcm: ByteArray) {
+        AppLog.d(TAG, "captured pcm=${pcm.size}B")
+
+        // Диагностика: сохраняем последнюю команду для отчёта (только если включено).
+        if (preferencesDataStore.diagAudioEnabled.first()) {
+            runCatching {
+                val dir = File(filesDir, "logs").apply { mkdirs() }
+                File(dir, "last_command.wav")
+                    .writeBytes(AudioRecorderHelper.pcmToWav(pcm, SAMPLE_RATE))
+            }
+        }
+
         // B-П1(4): локальные кодовые фразы — мгновенный отклик без облака.
         val localText = withContext(Dispatchers.IO) { transcribeLocally(pcm) }
+        AppLog.d(TAG, "local text='$localText'")
         val command = matchLocalTrigger(localText)
         if (command != null) {
+            AppLog.d(TAG, "local command -> ${command.asset}")
             _status.value = AssistantStatus.SPEAKING
             playCanned(command.asset)
             assistantController.emitAction(command.action)
@@ -246,6 +263,7 @@ class AssistantForegroundService : Service() {
         // Только кодовое слово без доп. команды (пустая/короткая фраза) — короткое приветствие,
         // без облака: сразу «Да, слушаю» / «На связи».
         if (isBareWake(localText)) {
+            AppLog.d(TAG, "bare wake -> greeting")
             _status.value = AssistantStatus.SPEAKING
             playCanned(greetingAsset())
             _status.value = AssistantStatus.LISTENING
@@ -253,6 +271,7 @@ class AssistantForegroundService : Service() {
         }
 
         try {
+            AppLog.d(TAG, "cloud path: STT->agent")
             val wav = AudioRecorderHelper.pcmToWav(pcm, SAMPLE_RATE)
             val part = MultipartBody.Part.createFormData(
                 "file",
@@ -263,16 +282,19 @@ class AssistantForegroundService : Service() {
             val conversationPart = conversationId?.toRequestBody("text/plain".toMediaType())
             val audioResp = api.audio(part, conversationPart)
             conversationId = audioResp.conversationId
+            AppLog.d(TAG, "STT text='${audioResp.text}' reply=${audioResp.reply.length}ch")
             _status.value = AssistantStatus.SPEAKING
             val ttsResp = api.tts(TtsRequestDto(text = audioResp.reply))
             withContext(Dispatchers.IO) { playAudio(ttsResp.bytes()) }
         } catch (e: retrofit2.HttpException) {
             // B-П1(2): речь не распозналась (422) — вместо тишины подсказываем голосом.
+            AppLog.e(TAG, "cloud HTTP ${e.code()}: ${e.message()}")
             if (e.code() == 422) {
                 _status.value = AssistantStatus.SPEAKING
                 playCanned("didnt_hear")
             }
         } catch (e: Exception) {
+            AppLog.e(TAG, "cloud failed", e)
             // Сбой голосового цикла — возвращаемся к прослушиванию (в проде — логирование).
         } finally {
             _status.value = AssistantStatus.LISTENING

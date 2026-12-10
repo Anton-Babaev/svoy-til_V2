@@ -18,6 +18,7 @@ from app.routers import (
     calendar,
     contacts,
     content,
+    diagnostics,
     documents,
     features,
     health,
@@ -96,5 +97,6 @@ def _trace(request: Request) -> str:
 
 
 for r in (health, auth, content, calendar, contacts, secrets, documents,
-          assistant, memory, search, sync, updates, settings_router, features):
+          assistant, memory, search, sync, updates, settings_router, features,
+          diagnostics):
     app.include_router(r.router, prefix=settings.api_v1_prefix)

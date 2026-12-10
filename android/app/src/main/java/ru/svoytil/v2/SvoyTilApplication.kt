@@ -26,5 +26,7 @@ class SvoyTilApplication : Application(), Configuration.Provider {
         super.onCreate()
         // Периодическая синхронизация (pull по курсорам) каждые 15 минут при сети.
         SyncScheduler.enqueuePeriodic(this)
+        // «Чёрный ящик»: лог событий для экрана «Диагностика».
+        ru.svoytil.v2.util.AppLog.init(this)
     }
 }
