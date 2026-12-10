@@ -157,12 +157,4 @@ sealed class Route(val pattern: String) {
     data object SettingsUpdate : Route("settings/update") {
         override fun route() = pattern
     }
-
-    data object SettingsDiagnostics : Route("settings/diagnostics") {
-        override fun route() = pattern
-    }
-
-    data object SettingsPhrases : Route("settings/phrases") {
-        override fun route() = pattern
-    }
 }

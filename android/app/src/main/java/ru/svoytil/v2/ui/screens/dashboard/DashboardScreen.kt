@@ -56,31 +56,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.svoytil.v2.R
-import ru.svoytil.v2.data.datastore.PreferencesDataStore
-import ru.svoytil.v2.domain.model.AssistantStatus
 import ru.svoytil.v2.domain.model.ContentMaterialType
 import ru.svoytil.v2.domain.repository.ContentRepository
-import ru.svoytil.v2.service.AssistantController
 import ru.svoytil.v2.ui.navigation.Route
 import javax.inject.Inject
 
 data class DashboardUiState(
     val onApprovalCount: Int = 0,
-    val assistantStatus: AssistantStatus = AssistantStatus.OFF,
-    val assistantEnabled: Boolean = false,
-    val assistantDownloadProgress: Int = 0,
     val isLoading: Boolean = true,
 )
-
-sealed interface DashboardIntent {
-    data object ToggleAssistant : DashboardIntent
-}
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val contentRepository: ContentRepository,
-    private val assistantController: AssistantController,
-    private val preferencesDataStore: PreferencesDataStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DashboardUiState())
@@ -90,31 +78,6 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             contentRepository.observeOnApprovalCount().collect { count ->
                 _state.update { it.copy(onApprovalCount = count, isLoading = false) }
-            }
-        }
-        viewModelScope.launch {
-            assistantController.status.collect { status ->
-                _state.update { it.copy(assistantStatus = status) }
-            }
-        }
-        viewModelScope.launch {
-            assistantController.downloadProgress.collect { bytes ->
-                _state.update { it.copy(assistantDownloadProgress = bytes) }
-            }
-        }
-        viewModelScope.launch {
-            preferencesDataStore.assistantEnabled.collect { enabled ->
-                _state.update { it.copy(assistantEnabled = enabled) }
-            }
-        }
-    }
-
-    fun onIntent(intent: DashboardIntent) {
-        when (intent) {
-            DashboardIntent.ToggleAssistant -> viewModelScope.launch {
-                val enabled = _state.value.assistantEnabled
-                preferencesDataStore.setAssistantEnabled(!enabled)
-                if (!enabled) assistantController.start() else assistantController.stop()
             }
         }
     }

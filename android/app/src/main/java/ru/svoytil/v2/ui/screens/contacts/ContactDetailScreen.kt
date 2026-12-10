@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,7 +30,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import ru.svoytil.v2.R
 import ru.svoytil.v2.domain.model.Contact
 import ru.svoytil.v2.domain.repository.ContactRepository
@@ -52,13 +50,6 @@ class ContactDetailViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = null,
     )
-
-    fun delete(onDone: () -> Unit) {
-        viewModelScope.launch {
-            contactRepository.deleteContact(id)
-            onDone()
-        }
-    }
 }
 
 @Composable
@@ -117,12 +108,6 @@ fun ContactDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.action_edit))
-                }
-                TextButton(
-                    onClick = { viewModel.delete(onDone = onBack) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
                 }
             }
         }

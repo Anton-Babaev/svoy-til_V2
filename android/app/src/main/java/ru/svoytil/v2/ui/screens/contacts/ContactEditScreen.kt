@@ -16,15 +16,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -129,6 +134,14 @@ class ContactEditViewModel @Inject constructor(
         }
     }
 
+    /** Удаляет контакт; вызывается только после подтверждения в диалоге. */
+    fun delete(onDone: () -> Unit) {
+        viewModelScope.launch {
+            contactRepository.deleteContact(id)
+            onDone()
+        }
+    }
+
     /** Копирует выбранное фото в локальное хранилище и сохраняет путь у контакта. */
     private suspend fun savePhoto(uri: Uri) {
         _state.update { it.copy(saving = true) }
@@ -159,6 +172,7 @@ fun ContactEditScreen(
     val state by viewModel.state.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         viewModel.onIntent(ContactEditIntent.PhotoPicked(uri))
     }
@@ -249,7 +263,37 @@ fun ContactEditScreen(
             ) {
                 Text(stringResource(R.string.action_save))
             }
+            OutlinedButton(
+                onClick = { showDeleteConfirm = true },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.saving,
+            ) {
+                Text(stringResource(R.string.contact_delete), color = MaterialTheme.colorScheme.error)
+            }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(stringResource(R.string.contact_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.contact_delete_confirm_message, state.displayName)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        viewModel.delete(onDone = onBack)
+                    },
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 

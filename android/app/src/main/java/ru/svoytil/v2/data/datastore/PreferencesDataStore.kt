@@ -23,12 +23,9 @@ class PreferencesDataStore @Inject constructor(
 ) {
     private object Keys {
         val THEME = stringPreferencesKey("theme")
-        val ASSISTANT_ENABLED = booleanPreferencesKey("assistant_enabled")
         val DEVICE_ID = stringPreferencesKey("device_id")
-        val WAKE_WORD = stringPreferencesKey("wake_word")
         val FEATURE_DRAFT_TITLE = stringPreferencesKey("feature_draft_title")
         val FEATURE_DRAFT_DESCRIPTION = stringPreferencesKey("feature_draft_description")
-        val DIAG_AUDIO = booleanPreferencesKey("diag_audio")
     }
 
     /** Трёхпозиционная тема (00 §10, решение 7). */
@@ -37,34 +34,8 @@ class PreferencesDataStore @Inject constructor(
             .getOrDefault(ThemeMode.SYSTEM)
     }
 
-    val assistantEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[Keys.ASSISTANT_ENABLED] ?: false
-    }
-
-    /** Настраиваемое кодовое слово (по умолчанию «вениамин евгеньевич»). */
-    val wakeWord: Flow<String> = dataStore.data.map { prefs ->
-        prefs[Keys.WAKE_WORD] ?: "вениамин евгеньевич"
-    }
-
-    /** Диагностика: сохранять последнюю голосовую команду (WAV) для отчёта разработчику. */
-    val diagAudioEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[Keys.DIAG_AUDIO] ?: false
-    }
-
-    suspend fun setDiagAudioEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.DIAG_AUDIO] = enabled }
-    }
-
     suspend fun setTheme(mode: ThemeMode) {
         dataStore.edit { it[Keys.THEME] = mode.name }
-    }
-
-    suspend fun setAssistantEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.ASSISTANT_ENABLED] = enabled }
-    }
-
-    suspend fun setWakeWord(word: String) {
-        dataStore.edit { it[Keys.WAKE_WORD] = word }
     }
 
     suspend fun setDeviceId(id: String) {

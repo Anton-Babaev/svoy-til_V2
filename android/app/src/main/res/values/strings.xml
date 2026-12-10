@@ -47,20 +47,6 @@
     <string name="dashboard_approvals_empty">Нет материалов на согласовании</string>
     <string name="dashboard_create_content">Создать контент</string>
     <string name="dashboard_contacts">Контакты</string>
-    <string name="dashboard_assistant">Голосовой помощник</string>
-
-    <!-- Статусы ассистента -->
-    <string name="assistant_status_off">Ассистент выключен</string>
-    <string name="assistant_status_loading">Модель загружается…</string>
-    <string name="assistant_status_listening">Слушаю…</string>
-    <string name="assistant_status_speaking">Озвучиваю ответ</string>
-    <string name="assistant_status_processing">Обрабатываю</string>
-    <string name="assistant_status_announce_on">Ассистент включён</string>
-    <string name="assistant_status_announce_off">Ассистент выключен</string>
-    <string name="assistant_toggle">Фоновое прослушивание</string>
-    <string name="assistant_notification_title">Свой тыл — ассистент</string>
-    <string name="assistant_notification_channel">Статус ассистента</string>
-    <string name="assistant_notification_off">Выключен</string>
 
     <!-- Поиск -->
     <string name="search_title">Поиск</string>
@@ -156,6 +142,9 @@
     <string name="contact_detail_title">Контакт</string>
     <string name="contact_edit_title">Изменить фото</string>
     <string name="contact_phones">Телефоны</string>
+    <string name="contact_delete">Удалить контакт</string>
+    <string name="contact_delete_confirm_title">Удалить контакт?</string>
+    <string name="contact_delete_confirm_message">Удалить контакт «%1$s»? Действие нельзя отменить.</string>
 
     <!-- Секреты -->
     <string name="secrets_title">Секреты</string>
@@ -177,42 +166,9 @@
 
     <!-- Настройки -->
     <string name="settings_title">Настройки</string>
-    <string name="settings_wake_word">Кодовое слово</string>
-    <string name="settings_wake_word_default">Вениамин Евгеньевич</string>
-    <string name="settings_voice">Голос синтеза</string>
-    <string name="settings_pause">Пауза</string>
-    <string name="settings_jokes">Шутки в приветствии</string>
-    <string name="settings_notifications">Уведомления помощника</string>
     <string name="settings_dark_theme">Тема</string>
     <string name="settings_features">Фичи</string>
     <string name="settings_update">Обновление приложения</string>
-    <string name="settings_diagnostics">Диагностика</string>
-    <string name="settings_phrases">Мои фразы</string>
-    <string name="phrases_title">Мои фразы</string>
-    <string name="phrases_description">Личный словарь команд: говорите своими словами, ассистент поймёт. Например: «запиши встречу» → создать событие.</string>
-    <string name="phrases_empty">Словарь пуст — добавьте первую фразу</string>
-    <string name="phrases_add_title">Новая фраза</string>
-    <string name="phrases_field_phrase">Фраза (как вы говорите)</string>
-    <string name="phrases_field_phrase_hint">например: запиши встречу</string>
-    <string name="phrases_field_action">Что делать</string>
-    <string name="phrases_action_task">Создать задачу</string>
-    <string name="phrases_action_reminder">Создать напоминание</string>
-    <string name="phrases_action_event">Создать событие</string>
-    <string name="phrases_action_open_calendar">Открыть календарь</string>
-    <string name="phrases_action_open_contacts">Открыть контакты</string>
-    <string name="phrases_action_open_secrets">Открыть секреты</string>
-    <string name="phrases_action_open_documents">Открыть документы</string>
-    <string name="phrases_action_search">Найти (поиск)</string>
-    <string name="diag_title">Диагностика</string>
-    <string name="diag_description">Лог событий приложения. Если что-то работает не так — нажмите «Отправить разработчику»: лог уйдёт на сервер, и баг починят быстрее.</string>
-    <string name="diag_audio_toggle">Сохранять последнюю голосовую команду (WAV)</string>
-    <string name="diag_audio_toggle_hint">В отчёт добавится запись того, что услышал микрофон. Это ваша голосовая запись — включайте только для диагностики.</string>
-    <string name="diag_send">Отправить разработчику</string>
-    <string name="diag_sending">Отправка…</string>
-    <string name="diag_sent">Отправлено — разработчик увидит отчёт</string>
-    <string name="diag_send_error">Не удалось отправить</string>
-    <string name="diag_refresh">Обновить</string>
-    <string name="diag_log_empty">Лог пока пуст — попользуйтесь приложением</string>
     <string name="settings_theme_system">Системная</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Тёмная</string>
