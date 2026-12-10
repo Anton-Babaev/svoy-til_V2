@@ -63,6 +63,7 @@ import ru.svoytil.v2.domain.model.MessageRole
 import ru.svoytil.v2.domain.repository.ConversationRepository
 import ru.svoytil.v2.ui.components.AppTopBar
 import ru.svoytil.v2.util.AudioRecorderHelper
+import ru.svoytil.v2.util.DocumentTextExtractor
 import ru.svoytil.v2.util.LocalSpeechRecognizer
 import javax.inject.Inject
 
@@ -79,6 +80,7 @@ data class ChatUiState(
 
 sealed interface ChatIntent {
     data class InputChanged(val value: String) : ChatIntent
+    data class AppendInput(val text: String) : ChatIntent
     data object Send : ChatIntent
     data class SendAudio(val wavBytes: ByteArray) : ChatIntent
     data object StartRecording : ChatIntent
@@ -111,6 +113,14 @@ class ChatViewModel @Inject constructor(
     fun onIntent(intent: ChatIntent) {
         when (intent) {
             is ChatIntent.InputChanged -> _state.update { it.copy(input = intent.value) }
+            is ChatIntent.AppendInput -> {
+                val added = intent.text.trim()
+                if (added.isBlank()) return
+                _state.update { s ->
+                    val merged = if (s.input.isBlank()) added else s.input.trimEnd() + "\n" + added
+                    s.copy(input = merged)
+                }
+            }
             ChatIntent.Send -> {
                 val text = _state.value.input.trim()
                 if (text.isEmpty()) return
@@ -136,6 +146,10 @@ class ChatViewModel @Inject constructor(
     /** Распознавание для диктовки (SpeechKit с пунктуацией; вызывается из stopMicRecording). */
     suspend fun transcribe(wavBytes: ByteArray): DomainResult<String> =
         conversationRepository.transcribe(wavBytes)
+
+    /** Извлечение текста из документа на сервере (docx/pdf/xlsx/…). */
+    suspend fun readFile(fileName: String, bytes: ByteArray): DomainResult<String> =
+        conversationRepository.readFile(fileName, bytes)
 }
 
 @Composable
@@ -172,16 +186,33 @@ fun ChatScreen(
                     context.contentResolver.openInputStream(u)?.bufferedReader()?.use { it.readText() }.orEmpty()
                 }.getOrDefault("")
                 if (content.isNotBlank()) {
-                    viewModel.onIntent(ChatIntent.InputChanged(content))
+                    viewModel.onIntent(ChatIntent.AppendInput(content))
                 }
             } else {
-                // Бинарные файлы (.docx/.pdf/.png и т.п.) в текстовое поле не вставляем —
-                // иначе в поле окажутся «символы» (мусор из бинарника).
-                android.widget.Toast.makeText(
-                    context,
-                    "Поддерживаются только текстовые файлы (.txt, .md)",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
+                // Документы (docx/pdf/xlsx/odt) — текст извлекает сервер.
+                scope.launch {
+                    val name = withContext(Dispatchers.IO) { DocumentTextExtractor.fileName(context, u) }
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(u)?.use { it.readBytes() }
+                    }
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        val text = when (val r = withContext(Dispatchers.IO) {
+                            viewModel.readFile(name, bytes)
+                        }) {
+                            is DomainResult.Success -> r.data
+                            is DomainResult.Error -> null
+                        }
+                        if (!text.isNullOrBlank()) {
+                            viewModel.onIntent(ChatIntent.AppendInput(text))
+                        } else {
+                            android.widget.Toast.makeText(
+                                context,
+                                "Не удалось прочитать файл",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
             }
         }
     }
@@ -240,7 +271,7 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // Скрепка
-                IconButton(onClick = { filePicker.launch(arrayOf("text/*", "application/json", "application/xml", "text/markdown")) }) {
+                IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
                     Icon(Icons.Filled.AttachFile, contentDescription = "Прикрепить файл")
                 }
                 // Микрофон (запись, пока удерживается кнопка — push-to-talk)

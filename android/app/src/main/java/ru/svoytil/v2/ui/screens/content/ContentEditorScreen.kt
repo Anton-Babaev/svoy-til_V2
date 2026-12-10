@@ -363,7 +363,7 @@ fun ContentEditorScreen(
         ) {
             // Кнопка диалога с ИИ-помощником (заполнить контент по контексту)
             OutlinedButton(
-                onClick = { onNavigate(Route.ContentAssistant(state.type.name)) },
+                onClick = { onNavigate(Route.Chat) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.content_ask_ai))

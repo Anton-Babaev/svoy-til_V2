@@ -15,7 +15,6 @@ import ru.svoytil.v2.ui.screens.contacts.ContactDetailScreen
 import ru.svoytil.v2.ui.screens.contacts.ContactEditScreen
 import ru.svoytil.v2.ui.screens.contacts.ContactsScreen
 import ru.svoytil.v2.ui.screens.content.ApprovalScreen
-import ru.svoytil.v2.ui.screens.content.ContentAssistantScreen
 import ru.svoytil.v2.ui.screens.content.ContentEditorScreen
 import ru.svoytil.v2.ui.screens.content.ContentGeneratorScreen
 import ru.svoytil.v2.ui.screens.content.ContentListScreen
@@ -80,12 +79,6 @@ fun AppNavGraph(
         }
         composable(Route.ContentApproval.pattern) {
             ApprovalScreen(onBack = back, onNavigate = navigate)
-        }
-        composable(
-            route = Route.ContentAssistant.PATTERN,
-            arguments = listOf(navArgument(Route.ContentAssistant.ARG_TYPE) { type = NavType.StringType }),
-        ) {
-            ContentAssistantScreen(onBack = back, onNavigate = navigate)
         }
         composable(
             route = Route.ContentPublish.PATTERN,

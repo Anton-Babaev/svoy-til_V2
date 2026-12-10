@@ -49,14 +49,6 @@ sealed class Route(val pattern: String) {
         override fun route() = pattern
     }
 
-    data class ContentAssistant(val type: String) : Route("content/assistant/{type}") {
-        override fun route() = "content/assistant/$type"
-        companion object {
-            const val ARG_TYPE = "type"
-            const val PATTERN = "content/assistant/{type}"
-        }
-    }
-
     data class ContentPublish(val id: String) : Route("content/publish/{id}") {
         override fun route() = "content/publish/$id"
         companion object {
