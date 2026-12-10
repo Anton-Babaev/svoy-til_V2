@@ -126,7 +126,7 @@ class AssistantForegroundService : Service() {
      */
     private fun startWakeWordLoop(model: Model, wakeWord: String) {
         wakeWordJob = scope.launch {
-            val recognizer = Recognizer(model, SAMPLE_RATE.toFloat())
+            var recognizer = Recognizer(model, SAMPLE_RATE.toFloat())
             try {
                 val bufferSize = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE,
@@ -189,6 +189,10 @@ class AssistantForegroundService : Service() {
                             preBufferBytes = 0
                             speechDetected = false
                             processCaptured(pcm)
+                            // Сбрасываем контекст распознавателя: иначе старый partial
+                            // с кодовым словом вызывает ложное срабатывание.
+                            runCatching { recognizer.close() }
+                            recognizer = Recognizer(model, SAMPLE_RATE.toFloat())
                         }
                     } else {
                         // Оценка шумового пола: только на ТИХИХ кадрах. Раньше кодовое слово
@@ -231,7 +235,7 @@ class AssistantForegroundService : Service() {
                 rec.stop()
                 rec.release()
             } finally {
-                recognizer.close()
+                runCatching { recognizer.close() }
                 recorder = null
             }
         }
@@ -369,35 +373,38 @@ class AssistantForegroundService : Service() {
             .trim()
         if (text.isBlank()) return null
 
-        // «позвони имя»
-        if (text.startsWith("позвони") && text.length > "позвони".length) {
-            val name = text.removePrefix("позвони").trim()
+        // «позвони(ть) имя» — пользователи говорят в обеих формах.
+        if ((text.startsWith("позвони") || text.startsWith("позвонить")) && text.length > "позвонить".length) {
+            val name = text.removePrefix("позвонить").removePrefix("позвони").trim()
             val phone = findContactPhone(name)
             if (phone != null) return LocalCommand("calling", AssistantAction.Dial(phone))
             return null // контакт не найден — пусть ответит облачный агент
         }
 
-        // «найди …» / «поиск …» → экран поиска с запросом
-        if (text.startsWith("найди") || text.startsWith("поиск")) {
-            val q = text.removePrefix("найди").removePrefix("поиск").trim()
+        // «найди/найти/поиск/поищи …» → экран поиска с запросом
+        if (text.startsWith("найди") || text.startsWith("найти") ||
+            text.startsWith("поиск") || text.startsWith("поищи")
+        ) {
+            val q = text.removePrefix("поищи").removePrefix("поиск")
+                .removePrefix("найти").removePrefix("найди").trim()
             return LocalCommand("searching", AssistantAction.Navigate(Route.Search(q)))
         }
 
+        // Создание — покрываем инфинитив и повелительное наклонение («создать/создай»).
         return when {
-            text.contains("создай напоминание") || text.contains("напомни") ->
+            text.contains("напоминани") || text.contains("напомни") ->
                 LocalCommand("creating_reminder", AssistantAction.Navigate(Route.CalendarCreate("REMINDER")))
-            text.contains("создай задачу") || text.contains("создадим задачу") ||
-                text.contains("добавь задачу") || text == "задача" ->
+            text.contains("задач") ->
                 LocalCommand("creating_task", AssistantAction.Navigate(Route.CalendarCreate("TASK")))
-            text.contains("создай событие") || text.contains("добавь встречу") || text.contains("создай встречу") ->
+            text.contains("событи") || text.contains("встреч") ->
                 LocalCommand("creating_event", AssistantAction.Navigate(Route.CalendarCreate("EVENT")))
-            text.contains("создай мероприятие") || text.contains("создадим мероприятие") ->
+            text.contains("мероприяти") ->
                 LocalCommand("creating_meeting", AssistantAction.Navigate(Route.ContentCreate("EVENT")))
-            text.contains("создай новость") || text.contains("создадим новость") ->
+            text.contains("новост") ->
                 LocalCommand("creating_news", AssistantAction.Navigate(Route.ContentCreate("NEWS")))
-            text.contains("создай проект") || text.contains("создадим проект") ->
+            text.contains("проект") ->
                 LocalCommand("creating_project", AssistantAction.Navigate(Route.ContentCreate("PROJECT")))
-            text.contains("меру поддержки") || text.contains("создай меру") ->
+            text.contains("меру поддержки") || text.contains("мера поддержки") || text.contains("мер поддержки") ->
                 LocalCommand("creating_measure", AssistantAction.Navigate(Route.ContentCreate("SUPPORT_MEASURE")))
             text.contains("открой календарь") || text == "календарь" ->
                 LocalCommand("opened_calendar", AssistantAction.Navigate(Route.Calendar))
