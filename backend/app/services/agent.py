@@ -177,8 +177,13 @@ async def process_command(
     (сейчас только {"type": "call_contact", "name": ...}).
     """
     history = await _load_history(db, device_id, conversation_id)
+    memory_context = await _load_memory_context(db, device_id)
 
-    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    system = SYSTEM_PROMPT
+    if memory_context:
+        system += "\n\n" + memory_context
+
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
     messages.extend(history)
     messages.append({"role": "user", "content": text})
 
@@ -248,6 +253,41 @@ async def _load_history(
             continue
         history.append({"role": role, "content": m.content})
     return history
+
+
+# Долговременная память: сколько последних записей попадает в контекст.
+MEMORY_CONTEXT_LIMIT = 10
+MEMORY_CONTEXT_CHARS = 200  # обрезаем длинные записи в контексте
+
+
+async def _load_memory_context(db: AsyncSession, device_id: str) -> str:
+    """Секция «ПАМЯТЬ О ПОЛЬЗОВАТЕЛЕ» для system-промпта (обучение на фразах).
+
+    Агент автоматически видит накопленные факты и договорённости пользователя,
+    записанные ранее через инструмент save_memory.
+    """
+    rows = await db.scalars(
+        select(MemoryEntry)
+        .where(MemoryEntry.device_id == device_id)
+        .order_by(MemoryEntry.created_at.desc())
+        .limit(MEMORY_CONTEXT_LIMIT)
+    )
+    entries = list(rows)
+    if not entries:
+        return ""
+    lines = [
+        "ПАМЯТЬ О ПОЛЬЗОВАТЕЛЕ (накопленные факты и договорённости — учитывай их в ответах,"
+        " ссылайся на них, когда уместно):"
+    ]
+    for e in reversed(entries):  # хронологический порядок
+        content = (e.content or "").strip().replace("\n", " ")
+        if len(content) > MEMORY_CONTEXT_CHARS:
+            content = content[:MEMORY_CONTEXT_CHARS] + "…"
+        kind = {"FACT": "факт", "AGREEMENT": "договорённость", "DAILY_SUMMARY": "итог дня"}.get(
+            e.kind, e.kind
+        )
+        lines.append(f"- [{kind}] {content}")
+    return "\n".join(lines)
 
 
 def _map_role(role: str) -> str | None:

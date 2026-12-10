@@ -29,6 +29,7 @@ import ru.svoytil.v2.ui.screens.secrets.SecretsScreen
 import ru.svoytil.v2.ui.screens.settings.FeaturesScreen
 import ru.svoytil.v2.ui.screens.settings.SettingsScreen
 import ru.svoytil.v2.ui.screens.settings.DiagnosticsScreen
+import ru.svoytil.v2.ui.screens.settings.PhrasesScreen
 import ru.svoytil.v2.ui.screens.settings.UpdateScreen
 
 /**
@@ -181,6 +182,9 @@ fun AppNavGraph(
         }
         composable(Route.SettingsDiagnostics.pattern) {
             DiagnosticsScreen(onBack = back)
+        }
+        composable(Route.SettingsPhrases.pattern) {
+            PhrasesScreen(onBack = back)
         }
     }
 }

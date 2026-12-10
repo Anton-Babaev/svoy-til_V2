@@ -211,6 +211,9 @@ fun SettingsScreen(
             TextButton(onClick = { onNavigate(Route.SettingsDiagnostics) }) {
                 Text(stringResource(R.string.settings_diagnostics))
             }
+            TextButton(onClick = { onNavigate(Route.SettingsPhrases) }) {
+                Text(stringResource(R.string.settings_phrases))
+            }
         }
     }
 }

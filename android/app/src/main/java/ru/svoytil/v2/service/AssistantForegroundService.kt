@@ -44,6 +44,7 @@ import ru.svoytil.v2.domain.model.CalendarEvent
 import ru.svoytil.v2.domain.model.CalendarEventType
 import ru.svoytil.v2.domain.repository.CalendarRepository
 import ru.svoytil.v2.domain.repository.ContactRepository
+import ru.svoytil.v2.domain.repository.SettingsRepository
 import ru.svoytil.v2.ui.navigation.Route
 import ru.svoytil.v2.util.AppLog
 import ru.svoytil.v2.util.AudioRecorderHelper
@@ -76,6 +77,9 @@ class AssistantForegroundService : Service() {
 
     @Inject
     lateinit var calendarRepository: CalendarRepository
+
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
 
     private var wakeWordJob: Job? = null
     private var recorder: AudioRecord? = null
@@ -406,6 +410,17 @@ class AssistantForegroundService : Service() {
             .trim()
         if (text.isBlank()) return null
 
+        // Словарь пользователя («Мои фразы») — приоритетнее встроенных правил.
+        runCatching { settingsRepository.observeSettings().first() }.getOrDefault(emptyMap())
+            .forEach { (key, setting) ->
+                if (!key.startsWith("alias_")) return@forEach
+                val alias = key.removePrefix("alias_")
+                if (alias.isBlank() || setting.value.isBlank()) return@forEach
+                if (text.contains(alias)) {
+                    commandForAlias(setting.value, text, alias)?.let { return it }
+                }
+            }
+
         // «позвони(ть) имя» — пользователи говорят в обеих формах.
         if ((text.startsWith("позвони") || text.startsWith("позвонить")) && text.length > "позвонить".length) {
             val name = text.removePrefix("позвонить").removePrefix("позвони").trim()
@@ -458,6 +473,32 @@ class AssistantForegroundService : Service() {
                 LocalCommand("opened_secrets", AssistantAction.Navigate(Route.Secrets))
             text.contains("открой документы") || text == "документы" ->
                 LocalCommand("opened_documents", AssistantAction.Navigate(Route.Documents))
+            else -> null
+        }
+    }
+
+    /** Команда из словаря пользователя (действие-строка → LocalCommand). */
+    private fun commandForAlias(action: String, text: String, alias: String): LocalCommand? {
+        fun createCmd(type: CalendarEventType, asset: String): LocalCommand {
+            val startAt = parseDateIntent(text)
+            return if (startAt != null) {
+                LocalCommand(asset, AssistantAction.Navigate(Route.Calendar), LocalCommand.CreateSpec(type, startAt))
+            } else {
+                LocalCommand(asset, AssistantAction.Navigate(Route.CalendarCreate(type.name)))
+            }
+        }
+        return when (action) {
+            "create:TASK" -> createCmd(CalendarEventType.TASK, "creating_task")
+            "create:REMINDER" -> createCmd(CalendarEventType.REMINDER, "creating_reminder")
+            "create:EVENT" -> createCmd(CalendarEventType.EVENT, "creating_event")
+            "open:calendar" -> LocalCommand("opened_calendar", AssistantAction.Navigate(Route.Calendar))
+            "open:contacts" -> LocalCommand("opened_contacts", AssistantAction.Navigate(Route.Contacts))
+            "open:secrets" -> LocalCommand("opened_secrets", AssistantAction.Navigate(Route.Secrets))
+            "open:documents" -> LocalCommand("opened_documents", AssistantAction.Navigate(Route.Documents))
+            "search" -> {
+                val q = text.replace(alias, " ").replace(Regex("\\s+"), " ").trim()
+                LocalCommand("searching", AssistantAction.Navigate(Route.Search(q)))
+            }
             else -> null
         }
     }
