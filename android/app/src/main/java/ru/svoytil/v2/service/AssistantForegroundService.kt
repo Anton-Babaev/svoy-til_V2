@@ -40,6 +40,9 @@ import ru.svoytil.v2.data.datastore.PreferencesDataStore
 import ru.svoytil.v2.data.remote.api.ApiService
 import ru.svoytil.v2.data.remote.dto.TtsRequestDto
 import ru.svoytil.v2.domain.model.AssistantStatus
+import ru.svoytil.v2.domain.model.CalendarEvent
+import ru.svoytil.v2.domain.model.CalendarEventType
+import ru.svoytil.v2.domain.repository.CalendarRepository
 import ru.svoytil.v2.domain.repository.ContactRepository
 import ru.svoytil.v2.ui.navigation.Route
 import ru.svoytil.v2.util.AppLog
@@ -70,6 +73,9 @@ class AssistantForegroundService : Service() {
 
     @Inject
     lateinit var contactRepository: ContactRepository
+
+    @Inject
+    lateinit var calendarRepository: CalendarRepository
 
     private var wakeWordJob: Job? = null
     private var recorder: AudioRecord? = null
@@ -263,7 +269,8 @@ class AssistantForegroundService : Service() {
         AppLog.d(TAG, "local text='$localText'")
         val command = matchLocalTrigger(localText)
         if (command != null) {
-            AppLog.d(TAG, "local command -> ${command.asset}")
+            AppLog.d(TAG, "local command -> ${command.asset} create=${command.create != null}")
+            command.create?.let { spec -> createCalendarEvent(spec) }
             _status.value = AssistantStatus.SPEAKING
             playCanned(command.asset)
             assistantController.emitAction(command.action)
@@ -334,8 +341,34 @@ class AssistantForegroundService : Service() {
             ?.replace("\\n", " ")
             .orEmpty()
 
-    /** Локальная команда: имя mp3-заготовки + действие для UI. */
-    private data class LocalCommand(val asset: String, val action: AssistantAction)
+    /** Локальная команда: имя mp3-заготовки + действие для UI (+ опционально создать событие). */
+    private data class LocalCommand(
+        val asset: String,
+        val action: AssistantAction,
+        val create: CreateSpec? = null,
+    ) {
+        data class CreateSpec(val type: CalendarEventType, val startAt: String)
+    }
+
+    /** Заголовки событий по умолчанию, когда пользователь назвал только тип и дату. */
+    private fun defaultTitle(type: CalendarEventType): String = when (type) {
+        CalendarEventType.REMINDER -> "Напоминание"
+        CalendarEventType.TASK -> "Задача"
+        else -> "Событие"
+    }
+
+    /** Создать событие в календаре локально + на сервер (офлайн-первым делом). */
+    private suspend fun createCalendarEvent(spec: LocalCommand.CreateSpec) {
+        val event = CalendarEvent(
+            id = java.util.UUID.randomUUID().toString(),
+            type = spec.type,
+            title = defaultTitle(spec.type),
+            startAt = spec.startAt,
+        )
+        runCatching { calendarRepository.createEvent(event) }
+            .onSuccess { AppLog.d(TAG, "event created: ${spec.type} at ${spec.startAt}") }
+            .onFailure { AppLog.e(TAG, "event create failed", it) }
+    }
 
     /**
      * Только кодовое слово (без доп. команды): транскрипт пустой, либо это само
@@ -391,13 +424,24 @@ class AssistantForegroundService : Service() {
         }
 
         // Создание — покрываем инфинитив и повелительное наклонение («создать/создай»).
+        // Если во фразе есть дата/время («на завтра в 12») — создаём событие сами (мгновенно),
+        // иначе открываем форму редактора.
+        fun createCommand(type: CalendarEventType, asset: String): LocalCommand {
+            val startAt = parseDateIntent(text)
+            return if (startAt != null) {
+                LocalCommand(asset, AssistantAction.Navigate(Route.Calendar), LocalCommand.CreateSpec(type, startAt))
+            } else {
+                LocalCommand(asset, AssistantAction.Navigate(Route.CalendarCreate(type.name)))
+            }
+        }
+
         return when {
             text.contains("напоминани") || text.contains("напомни") ->
-                LocalCommand("creating_reminder", AssistantAction.Navigate(Route.CalendarCreate("REMINDER")))
+                createCommand(CalendarEventType.REMINDER, "creating_reminder")
             text.contains("задач") ->
-                LocalCommand("creating_task", AssistantAction.Navigate(Route.CalendarCreate("TASK")))
+                createCommand(CalendarEventType.TASK, "creating_task")
             text.contains("событи") || text.contains("встреч") ->
-                LocalCommand("creating_event", AssistantAction.Navigate(Route.CalendarCreate("EVENT")))
+                createCommand(CalendarEventType.EVENT, "creating_event")
             text.contains("мероприяти") ->
                 LocalCommand("creating_meeting", AssistantAction.Navigate(Route.ContentCreate("EVENT")))
             text.contains("новост") ->
@@ -416,6 +460,79 @@ class AssistantForegroundService : Service() {
                 LocalCommand("opened_documents", AssistantAction.Navigate(Route.Documents))
             else -> null
         }
+    }
+
+    /** Русские числительные 0–20 для «в двенадцать (часов)». */
+    private val RUS_NUMBERS = mapOf(
+        "ноль" to 0, "час" to 1, "один" to 1, "два" to 2, "три" to 3, "четыре" to 4,
+        "пять" to 5, "шесть" to 6, "семь" to 7, "восемь" to 8, "девять" to 9,
+        "десять" to 10, "одиннадцать" to 11, "двенадцать" to 12, "тринадцать" to 13,
+        "четырнадцать" to 14, "пятнадцать" to 15, "шестнадцать" to 16, "семнадцать" to 17,
+        "восемнадцать" to 18, "девятнадцать" to 19, "двадцать" to 20,
+    )
+
+    /**
+     * Разбор даты/времени из фразы: «завтра в 12:00», «послезавтра в полдень»,
+     * «через 2 дня в 18», «в пятницу в десять часов», «сегодня вечером»…
+     * Возвращает ISO-момент или null, если дата/время не распознаны.
+     */
+    private fun parseDateIntent(text: String): String? {
+        val today = java.time.LocalDate.now()
+        var date: java.time.LocalDate? = null
+
+        when {
+            text.contains("послезавтра") -> date = today.plusDays(2)
+            text.contains("завтра") -> date = today.plusDays(1)
+            text.contains("сегодня") -> date = today
+            else -> {
+                val m = Regex("через (\\d{1,2}) (день|дня|дней)").find(text)
+                if (m != null) {
+                    val days = m.groupValues[1].toLongOrNull() ?: 0
+                    date = today.plusDays(days)
+                }
+            }
+        }
+        if (date == null) {
+            val weekdays = listOf(
+                "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "воскресенье",
+            )
+            weekdays.forEachIndexed { i, name ->
+                if (text.contains(name)) {
+                    val target = java.time.DayOfWeek.of(i + 1)
+                    var delta = (target.value - today.dayOfWeek.value + 7) % 7
+                    if (delta == 0) delta = 7  // «в пятницу» в пятницу → следующая неделя
+                    date = today.plusDays(delta.toLong())
+                }
+            }
+        }
+
+        var time: java.time.LocalTime? = null
+        when {
+            text.contains("полдень") -> time = java.time.LocalTime.of(12, 0)
+            text.contains("полночь") -> time = java.time.LocalTime.of(0, 0)
+            text.contains("утром") -> time = java.time.LocalTime.of(9, 0)
+            text.contains("вечером") -> time = java.time.LocalTime.of(18, 0)
+            else -> {
+                val m = Regex("в (\\d{1,2})(?:[.:](\\d{2}))?").find(text)
+                if (m != null) {
+                    val h = m.groupValues[1].toIntOrNull()
+                    val min = m.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull() ?: 0
+                    if (h != null && h in 0..23 && min in 0..59) {
+                        time = java.time.LocalTime.of(h, min)
+                    }
+                } else {
+                    val w = Regex("в ([а-яё]+)(?: (?:час|часа|часов))?").find(text)
+                    val word = w?.groupValues?.getOrNull(1)?.lowercase()
+                    val hour = word?.let { RUS_NUMBERS[it] }
+                    if (hour != null && hour in 0..23) time = java.time.LocalTime.of(hour, 0)
+                }
+            }
+        }
+
+        if (date == null && time == null) return null
+        val d = date ?: today
+        val t = time ?: java.time.LocalTime.of(9, 0)  // только дата → дефолт 9:00
+        return d.atTime(t).atZone(java.time.ZoneId.systemDefault()).toInstant().toString()
     }
 
     /** Поиск номера телефона контакта по имени (локально, без облака). */
