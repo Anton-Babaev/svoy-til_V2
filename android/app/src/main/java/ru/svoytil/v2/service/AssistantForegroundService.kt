@@ -177,8 +177,11 @@ class AssistantForegroundService : Service() {
                         if (rms > voiceThreshold) lastVoiceAt = now
                         // B-П1(3): заканчиваем запись после паузы (VAD), а не ждём полные 15 с —
                         // иначе ответ приходил с задержкой в десятки секунд.
+                        // Минимум MIN_CAPTURE_MS записи — защита от мгновенного обрыва.
                         val elapsed = now - captureStart
-                        if (elapsed >= CAPTURE_MS || (now - lastVoiceAt) >= END_SILENCE_MS) {
+                        if (elapsed >= CAPTURE_MS ||
+                            (elapsed >= MIN_CAPTURE_MS && (now - lastVoiceAt) >= END_SILENCE_MS)
+                        ) {
                             capturing = false
                             val pcm = captureStream.toByteArray()
                             captureStream.reset()
@@ -188,10 +191,14 @@ class AssistantForegroundService : Service() {
                             processCaptured(pcm)
                         }
                     } else {
-                        // Оценка шумового пола + порог голоса (только пока не пишем).
+                        // Оценка шумового пола: только на ТИХИХ кадрах. Раньше кодовое слово
+                        // (громкая речь) завышало порог → обычную речь VAD считал тишиной
+                        // и обрывал запись, пока пользователь ещё говорил.
                         val rms = rmsOf(buffer, read)
-                        noiseRms = noiseRms * 0.95 + rms * 0.05
-                        voiceThreshold = maxOf(noiseRms * 3.0, 300.0)
+                        if (rms < noiseRms * 2.0 || rms < 800.0) {
+                            noiseRms = noiseRms * 0.95 + rms * 0.05
+                        }
+                        voiceThreshold = maxOf(noiseRms * 2.5, 250.0)
 
                         // Пополняем pre-buffer и обрезаем до PRE_CAPTURE_MS.
                         preBuffer.addLast(buffer.copyOf(read))
@@ -379,6 +386,9 @@ class AssistantForegroundService : Service() {
         return when {
             text.contains("создай напоминание") || text.contains("напомни") ->
                 LocalCommand("creating_reminder", AssistantAction.Navigate(Route.CalendarCreate("REMINDER")))
+            text.contains("создай задачу") || text.contains("создадим задачу") ||
+                text.contains("добавь задачу") || text == "задача" ->
+                LocalCommand("creating_task", AssistantAction.Navigate(Route.CalendarCreate("TASK")))
             text.contains("создай событие") || text.contains("добавь встречу") || text.contains("создай встречу") ->
                 LocalCommand("creating_event", AssistantAction.Navigate(Route.CalendarCreate("EVENT")))
             text.contains("создай мероприятие") || text.contains("создадим мероприятие") ->
@@ -513,11 +523,15 @@ class AssistantForegroundService : Service() {
         private const val WAKE_COOLDOWN_MS = 5_000L
         // B-С3: 15 с — длинная фраза не обрезается (было 5 с); VAD-детектор тишины — в бэклоге.
         private const val CAPTURE_MS = 15_000L
-        // B-П1(2): аудио ДО кодового слова (Vosk сообщает о нём с задержкой ~1 с).
-        private const val PRE_CAPTURE_MS = 5_000
+        // B-П1(2): аудио ДО кодового слова. Vosk сообщает о нём с задержкой ~1 с,
+        // на слабых устройствах до нескольких секунд — держим 10 с запаса.
+        private const val PRE_CAPTURE_MS = 10_000
         private const val PRE_CAPTURE_BYTES = SAMPLE_RATE * 2 * PRE_CAPTURE_MS / 1000
         // B-П1(3): пауза после речи, по которой запись завершается (VAD) — вместо полных 15 с.
-        private const val END_SILENCE_MS = 1_800L
+        // 2,2 с — чтобы не обрезать фразу при короткой паузе-раздумье.
+        private const val END_SILENCE_MS = 2_200L
+        // Минимальная длительность захвата: раньше 2,5 с запись не завершаем даже по «тишине».
+        private const val MIN_CAPTURE_MS = 2_500L
 
         private val _status = MutableStateFlow(AssistantStatus.OFF)
         val status: StateFlow<AssistantStatus> = _status.asStateFlow()
