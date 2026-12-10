@@ -13,9 +13,9 @@ import structlog
 from app.database import get_db
 from app.deps import get_current_device
 from app.models import Conversation, Device, Message, MessageRole
-from app.rate_limit import command_limiter, speech_limiter
+from app.rate_limit import command_limiter, file_limiter, speech_limiter
 from app.schemas import CommandRequest, CommandResponse
-from app.services import speech
+from app.services import file_text, speech
 from app.services.agent import process_command
 from app.services.llm import DeepSeekError
 
@@ -69,8 +69,13 @@ class TranscribeResponse(BaseModel):
     text: str
 
 
+class ReadFileResponse(BaseModel):
+    text: str
+
+
 # Максимальный размер аудиофайла для STT (B-В4: защита от OOM и злоупотреблений).
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 МБ
+MAX_FILE_BYTES = 15 * 1024 * 1024    # 15 МБ для документов
 SPEECH_LIMIT = 20                    # вызовов SpeechKit в минуту на устройство
 
 
@@ -110,6 +115,36 @@ async def transcribe(
         )
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Не удалось распознать речь")
     return TranscribeResponse(text=text)
+
+
+@router.post("/read-file", response_model=ReadFileResponse)
+async def read_file(
+    file: UploadFile = File(...),
+    device: Device = Depends(get_current_device),
+) -> ReadFileResponse:
+    """Извлечение текста из документа на сервере (для контекста ИИ-помощника).
+
+    Покрывает docx/pdf/xlsx/pptx/odt и обычный текст; возвращает извлечённый текст,
+    который клиент подставляет в поле контекста.
+    """
+    if not file_limiter.allow(device.id, limit=10, window=60):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Слишком много загрузок. Попробуйте позже"
+        )
+    data = await file.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Файл слишком большой (лимит {MAX_FILE_BYTES // (1024 * 1024)} МБ)",
+        )
+    if not data:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Пустой файл")
+
+    text = file_text.extract_text(file.filename or "", data)
+    if not text:
+        log.warning("file_text_empty", device_id=device.id, filename=file.filename)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Не удалось извлечь текст из файла")
+    return ReadFileResponse(text=text)
 
 
 @router.post("/command", response_model=CommandResponse)

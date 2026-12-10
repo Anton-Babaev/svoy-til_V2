@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,12 +58,16 @@ import ru.svoytil.v2.ui.navigation.Route
 import ru.svoytil.v2.util.AppLog
 import ru.svoytil.v2.util.AudioRecorderHelper
 import ru.svoytil.v2.util.AudioRecorderSession
+import ru.svoytil.v2.util.DocumentTextExtractor
 import ru.svoytil.v2.util.LocalSpeechRecognizer
 import ru.svoytil.v2.util.TextNormalizer
 import java.util.UUID
 import javax.inject.Inject
 
 private const val DEFAULT_CONVERSATION = "local-conversation"
+
+/** Активная сессия диктовки (одна на экран), как в ChatScreen. */
+private var dictationSession: AudioRecorderSession? = null
 
 data class ContentAssistantUiState(
     val type: ContentMaterialType = ContentMaterialType.NEWS,
@@ -144,6 +149,10 @@ class ContentAssistantViewModel @Inject constructor(
     suspend fun transcribe(wavBytes: ByteArray): DomainResult<String> =
         conversationRepository.transcribe(wavBytes)
 
+    /** Извлечение текста из документа на сервере (docx/pdf/xlsx/…). */
+    suspend fun readFile(fileName: String, bytes: ByteArray): DomainResult<String> =
+        conversationRepository.readFile(fileName, bytes)
+
     private suspend fun sendAndGetReply(text: String): String? {
         val prompt = "Сгенерируй контент типа ${russianTypeName(type)} по контексту: $text"
         return when (val result = conversationRepository.sendMessage(DEFAULT_CONVERSATION, prompt)) {
@@ -174,22 +183,37 @@ fun ContentAssistantScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var recording by remember { mutableStateOf(false) }
-    val recorderRef = remember { mutableStateOf<AudioRecorderSession?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val text = runCatching {
-                context.contentResolver.openInputStream(uri)?.use {
-                    it.readBytes().toString(Charsets.UTF_8).take(5000)
+            scope.launch {
+                val name = withContext(Dispatchers.IO) { DocumentTextExtractor.fileName(context, uri) }
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 }
-            }.getOrNull()
-            if (!text.isNullOrBlank()) {
-                viewModel.onIntent(ContentAssistantIntent.AppendInput(text))
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val text = when (val r = withContext(Dispatchers.IO) {
+                        viewModel.readFile(name, bytes)
+                    }) {
+                        is DomainResult.Success -> r.data
+                        // Сервер не смог — локальный фолбэк (docx/odt/txt).
+                        is DomainResult.Error -> withContext(Dispatchers.IO) {
+                            DocumentTextExtractor.extract(context, uri)
+                        }
+                    }
+                    if (!text.isNullOrBlank()) {
+                        viewModel.onIntent(ContentAssistantIntent.AppendInput(text))
+                    }
+                }
             }
         }
     }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* после выдачи разрешения — просто повторно нажмите «Голос» */ }
 
     LaunchedEffect(state.created) {
         if (state.created) onNavigate(Route.ContentApproval)
@@ -218,19 +242,25 @@ fun ContentAssistantScreen(
             )
 
             // Голос: зажать — диктовка (SpeechKit, точная + пунктуация).
-            OutlinedButton(
-                onClick = {},
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .pointerInput(Unit) {
                         detectTapGestures(onPress = {
-                            val session = AudioRecorderSession()
-                            if (session.start()) {
-                                recording = true
-                                recorderRef.value = session
-                                tryAwaitRelease()
-                                recording = false
-                                recorderRef.value = null
+                            if (AudioRecorderHelper.hasPermission(context)) {
+                                val session = AudioRecorderSession()
+                                if (session.start()) {
+                                    dictationSession = session
+                                    recording = true
+                                }
+                            } else {
+                                audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                            }
+                            tryAwaitRelease()
+                            val session = dictationSession
+                            dictationSession = null
+                            recording = false
+                            if (session != null) {
                                 val pcm = withContext(Dispatchers.IO) { session.stop() }
                                 if (pcm.isNotEmpty()) {
                                     val wav = AudioRecorderHelper.pcmToWav(pcm, AudioRecorderSession.SAMPLE_RATE)
@@ -249,14 +279,23 @@ fun ContentAssistantScreen(
                             }
                         })
                     },
+                contentAlignment = Alignment.Center,
             ) {
-                Text(if (recording) stringResource(R.string.content_assistant_recording)
-                     else stringResource(R.string.content_assistant_voice))
+                OutlinedButton(
+                    onClick = {},
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !recording,
+                ) {
+                    Text(
+                        if (recording) stringResource(R.string.content_assistant_recording)
+                        else stringResource(R.string.content_assistant_voice),
+                    )
+                }
             }
 
             // Файл: добавляет содержимое текстового файла в контекст.
             OutlinedButton(
-                onClick = { filePicker.launch(arrayOf("text/plain", "text/markdown")) },
+                onClick = { filePicker.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.content_assistant_upload))

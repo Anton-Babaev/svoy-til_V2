@@ -98,6 +98,9 @@ interface ConversationRepository {
     suspend fun sendAudio(conversationId: String, wavBytes: ByteArray): DomainResult<Message>
     /** Только распознавание (SpeechKit с пунктуацией) для диктовки в чате. */
     suspend fun transcribe(wavBytes: ByteArray): DomainResult<String>
+
+    /** Извлечение текста из документа на сервере (docx/pdf/xlsx/…). */
+    suspend fun readFile(fileName: String, bytes: ByteArray): DomainResult<String>
     /** Одноразовый сигнал: после «отправь на генерацию» — перейти на согласование. */
     fun observeApprovalTrigger(): Flow<Boolean>
     suspend fun clearConversation(conversationId: String)

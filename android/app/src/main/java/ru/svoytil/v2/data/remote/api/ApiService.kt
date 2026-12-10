@@ -57,6 +57,7 @@ import ru.svoytil.v2.data.remote.dto.SettingOutDto
 import ru.svoytil.v2.data.remote.dto.SettingValueDto
 import ru.svoytil.v2.data.remote.dto.SyncAckRequestDto
 import ru.svoytil.v2.data.remote.dto.SyncChangesOutDto
+import ru.svoytil.v2.data.remote.dto.ReadFileResponseDto
 import ru.svoytil.v2.data.remote.dto.TranscribeResponseDto
 import ru.svoytil.v2.data.remote.dto.TtsRequestDto
 import ru.svoytil.v2.data.remote.dto.UpdatesLatestOutDto
@@ -239,6 +240,10 @@ interface ApiService {
     @Multipart
     @POST("assistant/transcribe")
     suspend fun transcribe(@Part file: MultipartBody.Part): TranscribeResponseDto
+
+    @Multipart
+    @POST("assistant/read-file")
+    suspend fun readFile(@Part file: MultipartBody.Part): ReadFileResponseDto
 
     // ===================== diagnostics =====================
     @Multipart

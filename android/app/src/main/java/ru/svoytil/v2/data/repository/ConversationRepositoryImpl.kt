@@ -119,6 +119,23 @@ class ConversationRepositoryImpl @Inject constructor(
         }
     }
 
+    /** Извлечение текста из документа на сервере (docx/pdf/xlsx/pptx/odt/txt). */
+    override suspend fun readFile(fileName: String, bytes: ByteArray): DomainResult<String> {
+        val part = MultipartBody.Part.createFormData(
+            "file",
+            fileName.ifBlank { "document" },
+            bytes.toRequestBody("application/octet-stream".toMediaType()),
+        )
+        return apiCall {
+            api.readFile(part)
+        }.let { result ->
+            when (result) {
+                is DomainResult.Success -> DomainResult.Success(result.data.text)
+                is DomainResult.Error -> result
+            }
+        }
+    }
+
     override suspend fun sendAudio(conversationId: String, wavBytes: ByteArray): DomainResult<Message> {
         conversationDao.upsertConversation(
             ConversationEntity(id = conversationId, startedAt = nowIso()),

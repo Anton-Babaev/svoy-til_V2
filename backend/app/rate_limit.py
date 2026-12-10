@@ -41,3 +41,5 @@ command_limiter = SlidingWindowLimiter()
 speech_limiter = SlidingWindowLimiter()
 # 6 диагностических отчётов в минуту с устройства (защита от спама файлами).
 diagnostics_limiter = SlidingWindowLimiter()
+# 10 загрузок документов для извлечения текста в минуту с устройства.
+file_limiter = SlidingWindowLimiter()

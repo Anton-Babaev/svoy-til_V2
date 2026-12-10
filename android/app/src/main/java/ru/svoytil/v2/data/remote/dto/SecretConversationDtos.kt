@@ -126,6 +126,11 @@ data class TranscribeResponseDto(
 )
 
 @Serializable
+data class ReadFileResponseDto(
+    val text: String,
+)
+
+@Serializable
 data class TtsRequestDto(
     val text: String,
     val voice: String = "zahar",
