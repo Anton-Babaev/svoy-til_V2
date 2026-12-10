@@ -144,6 +144,8 @@
     <string name="calendar_type_task">Задача</string>
     <string name="calendar_type_reminder">Напоминание</string>
     <string name="calendar_type_birthday">День рождения</string>
+    <string name="calendar_delete_confirm_title">Удалить запись?</string>
+    <string name="calendar_delete_confirm_message">Удалить «%1$s»? Действие нельзя отменить.</string>
     <string name="calendar_all_day">На весь день</string>
     <string name="calendar_field_time">Время</string>
     <string name="calendar_field_duration">Длительность</string>

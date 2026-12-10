@@ -12,16 +12,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -77,6 +82,7 @@ class CalendarEventEditorViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val editingId: String? = savedStateHandle.get<String>("id")
+    val isEdit: Boolean get() = editingId != null
     private var original: CalendarEvent? = null
 
     // B-С2: тип и выбранный день — из аргументов маршрута, не @Singleton-держателя.
@@ -169,6 +175,21 @@ class CalendarEventEditorViewModel @Inject constructor(
             _state.update { it.copy(saving = false) }
         }
     }
+
+    /** Удаляет редактируемое событие; возвращает true при успехе. */
+    suspend fun delete(): Boolean {
+        val id = editingId ?: return false
+        _state.update { it.copy(saving = true, error = null) }
+        return try {
+            calendarRepository.deleteEvent(id)
+            true
+        } catch (e: Exception) {
+            _state.update { it.copy(error = e.message ?: "Ошибка удаления") }
+            false
+        } finally {
+            _state.update { it.copy(saving = false) }
+        }
+    }
 }
 
 /** Дата+время -> ISO 8601 UTC (как в CalendarRepository). null — если дата/время невалидны.
@@ -202,8 +223,14 @@ fun CalendarEventEditorScreen(
     val state by viewModel.state.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
-        AppTopBar(title = stringResource(R.string.calendar_create_title), onNavigationClick = onBack)
+        AppTopBar(
+            title = stringResource(
+                if (viewModel.isEdit) R.string.calendar_edit_title else R.string.calendar_create_title,
+            ),
+            onNavigationClick = onBack,
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -284,7 +311,42 @@ fun CalendarEventEditorScreen(
             ) {
                 Text(stringResource(R.string.action_save))
             }
+            if (viewModel.isEdit) {
+                OutlinedButton(
+                    onClick = { showDeleteConfirm = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.saving,
+                ) {
+                    Text(
+                        stringResource(R.string.action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(stringResource(R.string.calendar_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.calendar_delete_confirm_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        scope.launch { if (viewModel.delete()) onBack() }
+                    },
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 
