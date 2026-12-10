@@ -1,8 +1,9 @@
 package ru.svoytil.v2.ui.screens.content
 
-import android.content.Context
-import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,8 +23,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -32,14 +38,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.coroutines.withContext
 import ru.svoytil.v2.R
 import ru.svoytil.v2.domain.model.ContentMaterial
 import ru.svoytil.v2.domain.model.ContentMaterialType
@@ -49,11 +54,14 @@ import ru.svoytil.v2.domain.repository.ContentRepository
 import ru.svoytil.v2.domain.repository.ConversationRepository
 import ru.svoytil.v2.ui.components.AppTopBar
 import ru.svoytil.v2.ui.navigation.Route
+import ru.svoytil.v2.util.AppLog
+import ru.svoytil.v2.util.AudioRecorderHelper
+import ru.svoytil.v2.util.AudioRecorderSession
+import ru.svoytil.v2.util.LocalSpeechRecognizer
+import ru.svoytil.v2.util.TextNormalizer
 import java.util.UUID
 import javax.inject.Inject
 
-// TODO (US-17): создание/выбор активного диалога; здесь — скелет на фиксированном id,
-// как в ChatScreen.
 private const val DEFAULT_CONVERSATION = "local-conversation"
 
 data class ContentAssistantUiState(
@@ -68,6 +76,7 @@ data class ContentAssistantUiState(
 
 sealed interface ContentAssistantIntent {
     data class InputChanged(val value: String) : ContentAssistantIntent
+    data class AppendInput(val text: String) : ContentAssistantIntent
     data object ToggleVk : ContentAssistantIntent
     data object ToggleOk : ContentAssistantIntent
     data object ToggleMax : ContentAssistantIntent
@@ -81,7 +90,6 @@ class ContentAssistantViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    // B-С2: тип всегда из аргумента маршрута (не @Singleton-держатель).
     private val type: ContentMaterialType = savedStateHandle.get<String>(Route.ContentAssistant.ARG_TYPE)
         ?.let { runCatching { ContentMaterialType.valueOf(it) }.getOrNull() }
         ?: ContentMaterialType.NEWS
@@ -92,6 +100,14 @@ class ContentAssistantViewModel @Inject constructor(
     fun onIntent(intent: ContentAssistantIntent) {
         when (intent) {
             is ContentAssistantIntent.InputChanged -> _state.update { it.copy(input = intent.value) }
+            is ContentAssistantIntent.AppendInput -> {
+                val added = intent.text.trim()
+                if (added.isBlank()) return
+                _state.update { s ->
+                    val merged = if (s.input.isBlank()) added else s.input.trimEnd() + "\n" + added
+                    s.copy(input = merged)
+                }
+            }
             ContentAssistantIntent.ToggleVk -> _state.update { it.copy(vkSelected = !it.vkSelected) }
             ContentAssistantIntent.ToggleOk -> _state.update { it.copy(okSelected = !it.okSelected) }
             ContentAssistantIntent.ToggleMax -> _state.update { it.copy(maxSelected = !it.maxSelected) }
@@ -124,6 +140,10 @@ class ContentAssistantViewModel @Inject constructor(
         }
     }
 
+    /** Точное распознавание диктовки (SpeechKit с пунктуацией). */
+    suspend fun transcribe(wavBytes: ByteArray): DomainResult<String> =
+        conversationRepository.transcribe(wavBytes)
+
     private suspend fun sendAndGetReply(text: String): String? {
         val prompt = "Сгенерируй контент типа ${russianTypeName(type)} по контексту: $text"
         return when (val result = conversationRepository.sendMessage(DEFAULT_CONVERSATION, prompt)) {
@@ -144,10 +164,6 @@ private fun russianTypeName(type: ContentMaterialType): String = when (type) {
     ContentMaterialType.TEAM_MEMBER -> "Сотрудник"
 }
 
-private fun Context.showComingSoon() {
-    Toast.makeText(this, R.string.content_assistant_soon, Toast.LENGTH_SHORT).show()
-}
-
 @Composable
 fun ContentAssistantScreen(
     onBack: () -> Unit,
@@ -156,6 +172,24 @@ fun ContentAssistantScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var recording by remember { mutableStateOf(false) }
+    val recorderRef = remember { mutableStateOf<AudioRecorderSession?>(null) }
+
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use {
+                    it.readBytes().toString(Charsets.UTF_8).take(5000)
+                }
+            }.getOrNull()
+            if (!text.isNullOrBlank()) {
+                viewModel.onIntent(ContentAssistantIntent.AppendInput(text))
+            }
+        }
+    }
 
     LaunchedEffect(state.created) {
         if (state.created) onNavigate(Route.ContentApproval)
@@ -183,24 +217,49 @@ fun ContentAssistantScreen(
                 minLines = 4,
             )
 
-            // Заглушки голоса / файла / ссылки (MVP: только отображаются).
+            // Голос: зажать — диктовка (SpeechKit, точная + пунктуация).
             OutlinedButton(
-                onClick = { context.showComingSoon() },
-                modifier = Modifier.fillMaxWidth(),
+                onClick = {},
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onPress = {
+                            val session = AudioRecorderSession()
+                            if (session.start()) {
+                                recording = true
+                                recorderRef.value = session
+                                tryAwaitRelease()
+                                recording = false
+                                recorderRef.value = null
+                                val pcm = withContext(Dispatchers.IO) { session.stop() }
+                                if (pcm.isNotEmpty()) {
+                                    val wav = AudioRecorderHelper.pcmToWav(pcm, AudioRecorderSession.SAMPLE_RATE)
+                                    AppLog.d("ContentAssistant", "dictation pcm=${pcm.size}B")
+                                    val text = withContext(Dispatchers.IO) {
+                                        when (val r = viewModel.transcribe(wav)) {
+                                            is DomainResult.Success ->
+                                                r.data.ifBlank { localFallback(context, pcm) }
+                                            is DomainResult.Error -> localFallback(context, pcm)
+                                        }
+                                    }
+                                    if (text.isNotBlank()) {
+                                        viewModel.onIntent(ContentAssistantIntent.AppendInput(text))
+                                    }
+                                }
+                            }
+                        })
+                    },
             ) {
-                Text(stringResource(R.string.content_assistant_voice))
+                Text(if (recording) stringResource(R.string.content_assistant_recording)
+                     else stringResource(R.string.content_assistant_voice))
             }
+
+            // Файл: добавляет содержимое текстового файла в контекст.
             OutlinedButton(
-                onClick = { context.showComingSoon() },
+                onClick = { filePicker.launch(arrayOf("text/plain", "text/markdown")) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.content_assistant_upload))
-            }
-            OutlinedButton(
-                onClick = { context.showComingSoon() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.content_assistant_link))
             }
 
             Text(
@@ -251,6 +310,12 @@ fun ContentAssistantScreen(
             }
         }
     }
+}
+
+/** Локальный фолбэк диктовки (Vosk + нормализация) при сбое облака. */
+private suspend fun localFallback(context: android.content.Context, pcm: ByteArray): String {
+    val raw = withContext(Dispatchers.IO) { LocalSpeechRecognizer.transcribe(context, pcm) }
+    return TextNormalizer.normalize(raw)
 }
 
 private fun typeLabel(type: ContentMaterialType): Int = when (type) {

@@ -90,8 +90,9 @@
     <string name="content_assistant_title">Спросить ИИ-помощника</string>
     <string name="content_assistant_input_label">Опишите контекст</string>
     <string name="content_assistant_input_hint">О чём написать? Кратко опишите тему…</string>
-    <string name="content_assistant_voice">Голос</string>
-    <string name="content_assistant_upload">Загрузить файл (.docx/.md/.txt)</string>
+    <string name="content_assistant_voice">Голос (зажать и говорить)</string>
+    <string name="content_assistant_recording">Говорите…</string>
+    <string name="content_assistant_upload">Загрузить файл (.txt/.md)</string>
     <string name="content_assistant_link">Ссылка</string>
     <string name="content_assistant_max">Макс</string>
     <string name="content_assistant_soon">Скоро</string>

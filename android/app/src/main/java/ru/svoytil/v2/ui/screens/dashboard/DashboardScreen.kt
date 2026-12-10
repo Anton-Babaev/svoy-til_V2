@@ -217,8 +217,8 @@ fun DashboardScreen(
                         TextButton(
                             onClick = {
                                 showTypeDialog = false
-                                // B-С2: тип передаётся аргументом маршрута, а не @Singleton-держателем.
-                                onNavigate(Route.ContentCreate(type.name))
+                                // После выбора типа — сразу окно «Спросить ИИ-помощника».
+                                onNavigate(Route.ContentAssistant(type.name))
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
