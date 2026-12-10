@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -72,6 +73,7 @@ private var dictationSession: AudioRecorderSession? = null
 data class ContentAssistantUiState(
     val type: ContentMaterialType = ContentMaterialType.NEWS,
     val input: String = "",
+    val attachments: List<String> = emptyList(),
     val vkSelected: Boolean = false,
     val okSelected: Boolean = false,
     val maxSelected: Boolean = false,
@@ -82,6 +84,8 @@ data class ContentAssistantUiState(
 sealed interface ContentAssistantIntent {
     data class InputChanged(val value: String) : ContentAssistantIntent
     data class AppendInput(val text: String) : ContentAssistantIntent
+    data class AttachFile(val fileName: String, val bytes: ByteArray) : ContentAssistantIntent
+    data class RemoveAttachment(val index: Int) : ContentAssistantIntent
     data object ToggleVk : ContentAssistantIntent
     data object ToggleOk : ContentAssistantIntent
     data object ToggleMax : ContentAssistantIntent
@@ -102,6 +106,9 @@ class ContentAssistantViewModel @Inject constructor(
     private val _state = MutableStateFlow(ContentAssistantUiState(type = type))
     val state: StateFlow<ContentAssistantUiState> = _state.asStateFlow()
 
+    /** Приложенные файлы (имя → содержимое). Не вставляются в поле — используются при генерации. */
+    private val attachmentFiles = mutableListOf<Pair<String, ByteArray>>()
+
     fun onIntent(intent: ContentAssistantIntent) {
         when (intent) {
             is ContentAssistantIntent.InputChanged -> _state.update { it.copy(input = intent.value) }
@@ -113,16 +120,27 @@ class ContentAssistantViewModel @Inject constructor(
                     s.copy(input = merged)
                 }
             }
+            is ContentAssistantIntent.AttachFile -> {
+                if (intent.bytes.isEmpty()) return
+                attachmentFiles.add(intent.fileName to intent.bytes)
+                _state.update { it.copy(attachments = attachmentFiles.map { f -> f.first }) }
+            }
+            is ContentAssistantIntent.RemoveAttachment -> {
+                if (intent.index in attachmentFiles.indices) {
+                    attachmentFiles.removeAt(intent.index)
+                    _state.update { it.copy(attachments = attachmentFiles.map { f -> f.first }) }
+                }
+            }
             ContentAssistantIntent.ToggleVk -> _state.update { it.copy(vkSelected = !it.vkSelected) }
             ContentAssistantIntent.ToggleOk -> _state.update { it.copy(okSelected = !it.okSelected) }
             ContentAssistantIntent.ToggleMax -> _state.update { it.copy(maxSelected = !it.maxSelected) }
             ContentAssistantIntent.CreateContent -> {
                 val s = _state.value
-                val text = s.input.trim()
-                if (text.isEmpty() || s.loading) return
+                val description = s.input.trim()
+                if ((description.isEmpty() && attachmentFiles.isEmpty()) || s.loading) return
                 viewModelScope.launch {
                     _state.update { it.copy(loading = true) }
-                    val reply = sendAndGetReply(text)
+                    val reply = sendAndGetReply(description, attachmentFiles.toList())
                     val platforms = buildList {
                         if (_state.value.vkSelected) add("VK")
                         if (_state.value.okSelected) add("OK")
@@ -135,7 +153,7 @@ class ContentAssistantViewModel @Inject constructor(
                             status = ContentStatus.DRAFT,
                             title = firstNonEmptyLine(reply) ?: russianTypeName(type),
                             preview = null,
-                            body = reply ?: text,
+                            body = reply ?: description,
                             platforms = platforms,
                         ),
                     )
@@ -153,9 +171,31 @@ class ContentAssistantViewModel @Inject constructor(
     suspend fun readFile(fileName: String, bytes: ByteArray): DomainResult<String> =
         conversationRepository.readFile(fileName, bytes)
 
-    private suspend fun sendAndGetReply(text: String): String? {
-        val prompt = "Сгенерируй контент типа ${russianTypeName(type)} по контексту: $text"
-        return when (val result = conversationRepository.sendMessage(DEFAULT_CONVERSATION, prompt)) {
+    /**
+     * Собирает промпт: описание пользователя + содержимое приложенных файлов.
+     * Текст файлов извлекается на сервере в момент генерации.
+     */
+    private suspend fun sendAndGetReply(description: String, files: List<Pair<String, ByteArray>>): String? {
+        val sb = StringBuilder("Сгенерируй контент типа ${russianTypeName(type)}.")
+        if (description.isNotBlank()) {
+            sb.append("\nУказания пользователя (что использовать из файлов): ").append(description)
+        }
+        if (files.isNotEmpty()) {
+            sb.append("\n\nПриложенные файлы:")
+            files.forEach { (name, bytes) ->
+                val text = when (val r = readFile(name, bytes)) {
+                    is DomainResult.Success -> r.data
+                    is DomainResult.Error -> null
+                }
+                sb.append("\n\n--- Файл: ").append(name).append(" ---")
+                if (text.isNullOrBlank()) {
+                    sb.append("\n(не удалось извлечь текст)")
+                } else {
+                    sb.append("\n").append(text)
+                }
+            }
+        }
+        return when (val result = conversationRepository.sendMessage(DEFAULT_CONVERSATION, sb.toString())) {
             is DomainResult.Success -> result.data.content?.trim()?.takeIf { it.isNotEmpty() }
             is DomainResult.Error -> null
         }
@@ -194,18 +234,8 @@ fun ContentAssistantScreen(
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 }
                 if (bytes != null && bytes.isNotEmpty()) {
-                    val text = when (val r = withContext(Dispatchers.IO) {
-                        viewModel.readFile(name, bytes)
-                    }) {
-                        is DomainResult.Success -> r.data
-                        // Сервер не смог — локальный фолбэк (docx/odt/txt).
-                        is DomainResult.Error -> withContext(Dispatchers.IO) {
-                            DocumentTextExtractor.extract(context, uri)
-                        }
-                    }
-                    if (!text.isNullOrBlank()) {
-                        viewModel.onIntent(ContentAssistantIntent.AppendInput(text))
-                    }
+                    // Просто прикрепляем файл — текст извлечётся на сервере при генерации.
+                    viewModel.onIntent(ContentAssistantIntent.AttachFile(name.ifBlank { "документ" }, bytes))
                 }
             }
         }
@@ -293,12 +323,30 @@ fun ContentAssistantScreen(
                 }
             }
 
-            // Файл: добавляет содержимое текстового файла в контекст.
+            // Файл: прикрепляется, текст извлечётся на сервере при генерации.
             OutlinedButton(
                 onClick = { filePicker.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.content_assistant_upload))
+            }
+
+            // Приложенные файлы (с возможностью удалить).
+            state.attachments.forEachIndexed { index, name ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "📎 $name",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { viewModel.onIntent(ContentAssistantIntent.RemoveAttachment(index)) }) {
+                        Text(stringResource(R.string.action_delete))
+                    }
+                }
             }
 
             Text(
@@ -340,7 +388,7 @@ fun ContentAssistantScreen(
             Button(
                 onClick = { viewModel.onIntent(ContentAssistantIntent.CreateContent) },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = state.input.isNotBlank() && !state.loading,
+                enabled = (state.input.isNotBlank() || state.attachments.isNotEmpty()) && !state.loading,
             ) {
                 Text(stringResource(R.string.content_assistant_create))
             }

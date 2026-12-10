@@ -88,11 +88,11 @@
 
     <!-- Диалог генерации контента (ИИ-помощник) -->
     <string name="content_assistant_title">Спросить ИИ-помощника</string>
-    <string name="content_assistant_input_label">Опишите контекст</string>
-    <string name="content_assistant_input_hint">О чём написать? Кратко опишите тему…</string>
+    <string name="content_assistant_input_label">Опишите, что использовать для генерации</string>
+    <string name="content_assistant_input_hint">Например: «возьми первые два абзаца из файла и сделай новость»…</string>
     <string name="content_assistant_voice">Голос (зажать и говорить)</string>
     <string name="content_assistant_recording">Говорите…</string>
-    <string name="content_assistant_upload">Загрузить файл (docx/pdf/xlsx/txt…)</string>
+    <string name="content_assistant_upload">Прикрепить файл (docx/pdf/xlsx/txt…)</string>
     <string name="content_assistant_link">Ссылка</string>
     <string name="content_assistant_max">Макс</string>
     <string name="content_assistant_soon">Скоро</string>
