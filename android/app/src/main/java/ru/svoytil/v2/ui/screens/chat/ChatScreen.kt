@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -85,6 +87,7 @@ sealed interface ChatIntent {
     data class SendAudio(val wavBytes: ByteArray) : ChatIntent
     data object StartRecording : ChatIntent
     data object StopRecording : ChatIntent
+    data object ClearContext : ChatIntent
 }
 
 @HiltViewModel
@@ -140,6 +143,12 @@ class ChatViewModel @Inject constructor(
             }
             ChatIntent.StartRecording -> _state.update { it.copy(recording = true) }
             ChatIntent.StopRecording -> _state.update { it.copy(recording = false) }
+            ChatIntent.ClearContext -> {
+                viewModelScope.launch {
+                    conversationRepository.clearConversation(DEFAULT_CONVERSATION)
+                    _state.update { it.copy(input = "", streaming = false) }
+                }
+            }
         }
     }
 
@@ -169,6 +178,14 @@ fun ChatScreen(
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    // Автопрокрутка вниз при появлении нового сообщения (ответ ИИ).
+    androidx.compose.runtime.LaunchedEffect(state.messages.size) {
+        if (state.messages.isNotEmpty()) {
+            listState.animateScrollToItem(state.messages.size - 1)
+        }
+    }
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -222,11 +239,23 @@ fun ChatScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        AppTopBar(title = stringResource(R.string.chat_title), onNavigationClick = onBack)
+        AppTopBar(
+            title = stringResource(R.string.chat_title),
+            onNavigationClick = onBack,
+            actions = {
+                IconButton(onClick = { viewModel.onIntent(ChatIntent.ClearContext) }) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.chat_clear_context),
+                    )
+                }
+            },
+        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
+            state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

@@ -164,6 +164,7 @@
     <string name="chat_title">Диалог с помощником</string>
     <string name="chat_input_hint">Сообщение…</string>
     <string name="chat_empty">Начните диалог</string>
+    <string name="chat_clear_context">Очистить контекст</string>
 
     <!-- Настройки -->
     <string name="settings_title">Настройки</string>
