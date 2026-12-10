@@ -47,29 +47,17 @@ class UpdateDownloadManager @Inject constructor(
         scope.launch {
             // Сразу показываем начало (иначе пока идёт connect выглядит как «ничего не происходит»).
             _state.value = UpdateDownloadState.Downloading(0f, 0L, 0L)
-            var lastEmitPercent = -1
             var lastEmitMs = 0L
             when (val r = updateRepository.downloadApk(update) { downloaded, total ->
                 val now = System.currentTimeMillis()
-                if (total > 0) {
-                    val frac = downloaded.toFloat() / total
-                    val percent = (frac * 100).toInt().coerceIn(0, 100)
-                    val isFinal = downloaded >= total
-                    // Эмитим кадр каждые 2% прогресса, но не чаще 100 мс + обязательный первый/финальный.
-                    val step2 = percent / 2 != lastEmitPercent / 2
-                    if (isFinal || lastEmitPercent == -1 || (step2 && now - lastEmitMs >= 100)) {
-                        lastEmitPercent = percent
-                        lastEmitMs = now
-                        _state.value = UpdateDownloadState.Downloading(frac, downloaded, total)
-                    }
-                } else {
-                    // Размер неизвестен (частая причина «прогресса нет») — показываем байты, ~10/сек.
-                    if (lastEmitPercent == -1 || now - lastEmitMs >= 100) {
-                        lastEmitPercent = 0
-                        lastEmitMs = now
-                        _state.value = UpdateDownloadState.Downloading(0f, downloaded, 0L)
-                    }
+                // B-обновление: кадры не реже 50 мс (раньше 2%/100 мс — на быстром
+                // соединении прогресс был невидим, сразу «Установить»).
+                if (now - lastEmitMs < 50 && downloaded > 0 && (total <= 0 || downloaded < total)) {
+                    return@downloadApk
                 }
+                lastEmitMs = now
+                val frac = if (total > 0) downloaded.toFloat() / total else 0f
+                _state.value = UpdateDownloadState.Downloading(frac, downloaded, total)
             }) {
                 is DomainResult.Success -> {
                     val verified = updateRepository.verifySha256(update)

@@ -208,6 +208,7 @@
     <string name="update_up_to_date">Установлена последняя версия</string>
     <string name="update_downloading">Скачивание…</string>
     <string name="update_sha_mismatch">Контрольная сумма не совпадает</string>
+    <string name="update_downloaded_verified">Скачано и проверено — можно устанавливать</string>
 
     <!-- Регистрация / вход -->
     <string name="registration_title">Вход</string>

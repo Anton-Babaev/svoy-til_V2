@@ -103,11 +103,12 @@ fun UpdateScreen(
 
             when (val d = downloadState) {
                 is UpdateDownloadState.Downloading -> {
+                    val mb = d.downloadedBytes / 1048576.0
                     val label = if (d.totalBytes > 0) {
                         val percent = (d.progress * 100).toInt().coerceIn(0, 100)
-                        "Скачивание… $percent%"
+                        "Скачивание… $percent% (${"%.1f".format(mb)} МБ)"
                     } else {
-                        "Скачивание… ${"%.1f".format(d.downloadedBytes / 1048576.0)} МБ"
+                        "Скачивание… ${"%.2f".format(mb)} МБ"
                     }
                     LinearProgressIndicator(progress = { d.progress }, modifier = Modifier.fillMaxWidth())
                     Text(
@@ -116,7 +117,10 @@ fun UpdateScreen(
                     )
                 }
                 is UpdateDownloadState.Error -> Text(d.message, color = MaterialTheme.colorScheme.error)
-                is UpdateDownloadState.Done -> Unit // кнопка «Установить» ниже
+                is UpdateDownloadState.Done -> Text(
+                    stringResource(R.string.update_downloaded_verified),
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 UpdateDownloadState.Idle -> Unit
             }
 
