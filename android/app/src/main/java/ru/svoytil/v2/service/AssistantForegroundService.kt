@@ -78,6 +78,10 @@ class AssistantForegroundService : Service() {
     @Volatile
     private var conversationId: String? = null
 
+    /** Пока ассистент говорит — не слушаем wake-word (иначе слышит сам себя → «два голоса»). */
+    @Volatile
+    private var isSpeaking = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -155,6 +159,12 @@ class AssistantForegroundService : Service() {
                     val read = rec.read(buffer, 0, buffer.size)
                     if (read <= 0) continue
 
+                    // Пока говорим — не подаём аудио в распознаватель и не копим pre-buffer,
+                    // иначе ассистент слышит сам себя и отвечает «вторым голосом».
+                    if (isSpeaking) {
+                        continue
+                    }
+
                     recognizer.acceptWaveForm(buffer, read)
 
                     if (capturing) {
@@ -189,7 +199,8 @@ class AssistantForegroundService : Service() {
 
                         val partial = recognizer.getPartialResult()
                         val now = System.currentTimeMillis()
-                        if (partial != null &&
+                        if (!isSpeaking &&
+                            partial != null &&
                             partial.lowercase().contains(wakeWord) &&
                             now - lastWakeAt > WAKE_COOLDOWN_MS
                         ) {
@@ -228,6 +239,15 @@ class AssistantForegroundService : Service() {
             _status.value = AssistantStatus.SPEAKING
             playCanned(command.asset)
             assistantController.emitAction(command.action)
+            _status.value = AssistantStatus.LISTENING
+            return
+        }
+
+        // Только кодовое слово без доп. команды (пустая/короткая фраза) — короткое приветствие,
+        // без облака: сразу «Да, слушаю» / «На связи».
+        if (isBareWake(localText)) {
+            _status.value = AssistantStatus.SPEAKING
+            playCanned(greetingAsset())
             _status.value = AssistantStatus.LISTENING
             return
         }
@@ -283,6 +303,34 @@ class AssistantForegroundService : Service() {
 
     /** Локальная команда: имя mp3-заготовки + действие для UI. */
     private data class LocalCommand(val asset: String, val action: AssistantAction)
+
+    /**
+     * Только кодовое слово (без доп. команды): транскрипт пустой, либо это само
+     * кодовое слово / короткое приветствие — облако не дёргаем.
+     * ВАЖНО: НЕ считаем «пустым» произвольные короткие фразы (иначе вопросы
+     * «какая погода?» уходили бы в приветствие вместо облака).
+     */
+    private fun isBareWake(rawText: String): Boolean {
+        val text = rawText.lowercase().trim()
+            .replace(Regex("[.,!?]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (text.isBlank()) return true
+        val words = text.split(" ").filter { it.isNotBlank() }
+        return words.size <= 4 && words.all { it in GREETING_WORDS }
+    }
+
+    /** Чередование приветствий, чтобы ответ не звучал механически. */
+    private fun greetingAsset(): String {
+        val now = System.currentTimeMillis()
+        return if ((now / 1000) % 2 == 0L) "slushayu" else "na_svyazi"
+    }
+
+    /** Слова, из которых может состоять «просто кодовое слово/приветствие» (без команды). */
+    private val GREETING_WORDS = setOf(
+        "привет", "здравствуй", "здравствуйте", "добрый", "день", "утро", "вечер",
+        "слушай", "ассистент", "помощник", "вениамин", "евгеньевич", "тыл",
+    )
 
     /** Сопоставление фразы локальной команде (нормализованный текст). */
     private suspend fun matchLocalTrigger(rawText: String): LocalCommand? {
@@ -341,30 +389,35 @@ class AssistantForegroundService : Service() {
 
     /** Мгновенное воспроизведение заготовки из assets (без сети и синтеза). */
     private suspend fun playCanned(assetName: String) {
+        isSpeaking = true
         withContext(Dispatchers.IO) {
             runCatching {
                 val afd = assets.openFd("voice/$assetName.mp3")
                 val player = MediaPlayer()
                 player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 player.prepare()
-                player.setOnCompletionListener { it.release() }
+                player.setOnCompletionListener { it.release(); isSpeaking = false }
                 player.start()
+            }.onFailure {
+                isSpeaking = false
             }
         }
     }
 
     private fun playAudio(bytes: ByteArray) {
         if (bytes.isEmpty()) return
+        isSpeaking = true
         val file = File(cacheDir, "tts.mp3")
         file.writeBytes(bytes)
         val player = MediaPlayer()
         try {
             player.setDataSource(file.absolutePath)
             player.prepare()
-            player.setOnCompletionListener { it.release() }
+            player.setOnCompletionListener { it.release(); isSpeaking = false }
             player.start()
         } catch (e: Exception) {
             player.release()
+            isSpeaking = false
         }
     }
 
