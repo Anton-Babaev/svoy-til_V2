@@ -2,6 +2,7 @@ package ru.svoytil.v2.ui.screens.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -154,7 +155,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             OutlinedTextField(
                 value = state.wakeWord,
@@ -195,12 +196,14 @@ fun SettingsScreen(
                 onChecked = { viewModel.onIntent(SettingsIntent.NotificationsChanged(it)) },
             )
             Text(stringResource(R.string.settings_dark_theme), style = MaterialTheme.typography.titleSmall)
-            ThemeMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = state.themeMode == mode,
-                    onClick = { viewModel.onIntent(SettingsIntent.ThemeChanged(mode)) },
-                    label = { Text(mode.toLabel()) },
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(ThemeMode.LIGHT, ThemeMode.DARK).forEach { mode ->
+                    FilterChip(
+                        selected = state.themeMode == mode,
+                        onClick = { viewModel.onIntent(SettingsIntent.ThemeChanged(mode)) },
+                        label = { Text(mode.toLabel()) },
+                    )
+                }
             }
             TextButton(onClick = { onNavigate(Route.SettingsFeatures) }) {
                 Text(stringResource(R.string.settings_features))

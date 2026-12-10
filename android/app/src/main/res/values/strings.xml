@@ -181,7 +181,7 @@
     <string name="settings_pause">Пауза</string>
     <string name="settings_jokes">Шутки в приветствии</string>
     <string name="settings_notifications">Уведомления помощника</string>
-    <string name="settings_dark_theme">Тёмная тема</string>
+    <string name="settings_dark_theme">Тема</string>
     <string name="settings_features">Фичи</string>
     <string name="settings_update">Обновление приложения</string>
     <string name="settings_diagnostics">Диагностика</string>
