@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -146,7 +147,7 @@ class ContentAssistantViewModel @Inject constructor(
                         if (_state.value.okSelected) add("OK")
                         if (_state.value.maxSelected) add("MAX")
                     }
-                    contentRepository.createMaterial(
+                    contentRepository.createAndSubmit(
                         ContentMaterial(
                             id = UUID.randomUUID().toString(),
                             type = type,
@@ -249,7 +250,7 @@ fun ContentAssistantScreen(
         if (state.created) onNavigate(Route.ContentApproval)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
         AppTopBar(title = stringResource(R.string.content_assistant_title), onNavigationClick = onBack)
         Column(
             modifier = Modifier
