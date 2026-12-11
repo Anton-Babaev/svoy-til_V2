@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -212,6 +213,10 @@ async def process_command(
         )
         msg = client.extract_message(data)
         tool_calls = _normalize_tool_calls(msg.get("tool_calls"))
+        if not tool_calls:
+            # DeepSeek иногда возвращает вызов инструмента в DSML-разметке
+            # (<｜DSML｜ invoke name=...>), а не в стандартном tool_calls.
+            tool_calls = _extract_dsml_tool_calls(msg.get("content") or "")
 
         if not tool_calls:
             reply = (msg.get("content") or "").strip() or "Готово."
@@ -548,6 +553,65 @@ def _normalize_tool_calls(raw: Any) -> list[dict[str, Any]]:
                     "name": fn.get("name") or "",
                     "arguments": fn.get("arguments") or "{}",
                 },
+            }
+        )
+    return out
+
+
+_DSML_INVOKE_RE = re.compile(r"<｜DSML｜\s*invoke\s+name=\"([^\"]+)\"\s*>", re.DOTALL)
+_DSML_ARG_PARAM_RE = re.compile(
+    r"<｜DSML｜\s*parameter\s+name=\"arguments\"[^>]*>", re.DOTALL
+)
+
+
+def _extract_balanced_json(s: str) -> str:
+    """Извлекает сбалансированный JSON-объект из строки (учитывая строки/экранирование)."""
+    if not s or s[0] != "{":
+        return "{}"
+    depth = 0
+    in_str = False
+    esc = False
+    for i, ch in enumerate(s):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return s[: i + 1]
+    return "{}"
+
+
+def _extract_dsml_tool_calls(content: str) -> list[dict[str, Any]]:
+    """Парсит вызовы инструментов в DSML-разметке DeepSeek (<｜DSML｜ invoke name=...>)."""
+    out: list[dict[str, Any]] = []
+    if not content:
+        return out
+    for inv in _DSML_INVOKE_RE.finditer(content):
+        name = inv.group(1).strip()
+        tail = content[inv.end() :]
+        # Ищем JSON-аргументы у параметра name="arguments" (балансируем скобки).
+        pm = _DSML_ARG_PARAM_RE.search(tail)
+        arguments = "{}"
+        if pm:
+            seg = tail[pm.end() :]
+            idx = seg.find("{")
+            if idx != -1:
+                arguments = _extract_balanced_json(seg[idx:])
+        out.append(
+            {
+                "id": "",
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
             }
         )
     return out
