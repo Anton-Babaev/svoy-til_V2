@@ -122,7 +122,11 @@ fun ApprovalScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Button(
-                                    onClick = { viewModel.onIntent(ApprovalIntent.Decide(material.id, true)) },
+                                    onClick = {
+                                        viewModel.onIntent(ApprovalIntent.Decide(material.id, true))
+                                        // После утверждения — сразу к выбору площадки публикации.
+                                        onNavigate(Route.ContentPublish(material.id))
+                                    },
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text(stringResource(R.string.approval_approve))
