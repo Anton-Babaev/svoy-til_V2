@@ -24,7 +24,7 @@ from app.services.llm import client
 
 HISTORY_LIMIT = 20          # сколько последних реплик диалога подгружаем
 MAX_TOOL_ITERATIONS = 5     # максимум циклов tool_calls за одну команду
-DEFAULT_MAX_TOKENS = 1024
+DEFAULT_MAX_TOKENS = 8192    # длинные тексты публикаций/полные tool-calls не должны обрываться
 MOSCOW = ZoneInfo("Europe/Moscow")  # naive-даты от LLM трактуем как московские
 
 SYSTEM_PROMPT = (
