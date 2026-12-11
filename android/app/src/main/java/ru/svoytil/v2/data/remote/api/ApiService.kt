@@ -28,6 +28,8 @@ import ru.svoytil.v2.data.remote.dto.ContactBackupUpsertDto
 import ru.svoytil.v2.data.remote.dto.ContentMaterialCreateDto
 import ru.svoytil.v2.data.remote.dto.ContentMaterialOutDto
 import ru.svoytil.v2.data.remote.dto.ContentMaterialUpdateDto
+import ru.svoytil.v2.data.remote.dto.ContentMediaDto
+import ru.svoytil.v2.data.remote.dto.ContentMediaListDto
 import ru.svoytil.v2.data.remote.dto.ConversationPageDto
 import ru.svoytil.v2.data.remote.dto.DeviceOutDto
 import ru.svoytil.v2.data.remote.dto.DueAckOutDto
@@ -123,6 +125,23 @@ interface ApiService {
 
     @POST("content-materials/{material_id}/retry")
     suspend fun retryMaterial(@Path("material_id") materialId: String): PublishResultDto
+
+    @Multipart
+    @POST("content-materials/{material_id}/media")
+    suspend fun uploadContentMedia(
+        @Path("material_id") materialId: String,
+        @Part("field") field: okhttp3.RequestBody,
+        @Part file: MultipartBody.Part,
+    ): ContentMediaDto
+
+    @GET("content-materials/{material_id}/media")
+    suspend fun listContentMedia(@Path("material_id") materialId: String): ContentMediaListDto
+
+    @GET("content-materials/{material_id}/media/{media_id}")
+    suspend fun downloadContentMedia(
+        @Path("material_id") materialId: String,
+        @Path("media_id") mediaId: String,
+    ): ResponseBody
 
     // ===================== calendar-events =====================
     @POST("calendar-events")

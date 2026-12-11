@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Response, UploadFile, status
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +21,7 @@ from app.models import (
     Approval,
     ApprovalDecision,
     ContentMaterial,
+    ContentMedia,
     ContentStatus,
     ContentType,
     Device,
@@ -28,6 +31,7 @@ from app.models import (
     PublicationStatus,
     SyncTombstone,
     utcnow,
+    uuid7,
 )
 from app.schemas import ApprovalRequest, ContentMaterialCreate, ContentMaterialOut, Page
 from app.services import social
@@ -38,6 +42,14 @@ router = APIRouter(prefix="/content-materials", tags=["content"])
 # такого значения нет — см. openQuestions).
 PARTIAL_STATUS = "PARTIAL"
 IDEMPOTENCY_TTL = timedelta(days=1)
+
+# Хранилище медиа-файлов контента (обложка/галерея/PDF/фото) — для публикации на сайт.
+MEDIA_DIR = Path(os.environ.get(
+    "MEDIA_DIR", Path(__file__).resolve().parents[2] / "uploads" / "content_media"
+))
+MAX_MEDIA_SIZE = int(os.environ.get("MAX_MEDIA_SIZE", 15 * 1024 * 1024))  # 15 МБ
+MEDIA_FIELDS = {"image", "images", "document", "photo"}
+MEDIA_CHUNK = 1024 * 1024
 
 
 class ContentMaterialUpdate(BaseModel):
@@ -76,6 +88,21 @@ class ApproveResult(BaseModel):
     comment: str | None
 
 
+class MediaOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    field: str
+    name: str
+    mime_type: str
+    size: int
+    created_at: datetime
+
+
+class MediaListOut(BaseModel):
+    items: list[MediaOut]
+
+
 def _hash(payload: dict) -> str:
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -91,6 +118,115 @@ async def _get_material(
             ContentMaterial.device_id == device_id,
         )
     )
+
+
+async def _load_media_files(db: AsyncSession, material_id: str) -> dict[str, list[tuple[str, bytes, str]]]:
+    """Читает медиа-файлы материала в FilesMap (field → [(filename, bytes, mime)])."""
+    rows = list((await db.scalars(
+        select(ContentMedia).where(ContentMedia.material_id == material_id)
+        .order_by(ContentMedia.created_at.asc())
+    )).all())
+    files: dict[str, list[tuple[str, bytes, str]]] = {}
+    for m in rows:
+        path = MEDIA_DIR / m.storage_ref
+        if not path.is_file():
+            continue
+        data = path.read_bytes()
+        files.setdefault(m.field, []).append((m.name, data, m.mime_type))
+    return files
+
+
+@router.post("/{material_id}/media", response_model=MediaOut, status_code=status.HTTP_201_CREATED)
+async def upload_media(
+    material_id: str,
+    field: str = Form(...),
+    file: UploadFile = File(...),
+    device: Device = Depends(get_current_device),
+    db: AsyncSession = Depends(get_db),
+) -> MediaOut:
+    """Загрузить медиа-файл контента (обложка/галерея/PDF/фото) для последующей публикации на сайт."""
+    if field not in MEDIA_FIELDS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Недопустимое поле файла: {field}")
+    material = await _get_material(db, device.id, material_id)
+    if material is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Контент не найден")
+
+    media_id = uuid7()
+    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    path = MEDIA_DIR / media_id
+    size = 0
+    try:
+        with path.open("wb") as out:
+            while True:
+                chunk = await file.read(MEDIA_CHUNK)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_MEDIA_SIZE:
+                    raise HTTPException(
+                        status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        f"Файл превышает лимит {MAX_MEDIA_SIZE // (1024 * 1024)} МБ",
+                    )
+                out.write(chunk)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    if size == 0:
+        path.unlink(missing_ok=True)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Пустой файл")
+
+    record = ContentMedia(
+        id=media_id,
+        material_id=material_id,
+        device_id=device.id,
+        field=field,
+        name=(file.filename or "file")[:255],
+        mime_type=file.content_type or "application/octet-stream",
+        size=size,
+        storage_ref=media_id,
+    )
+    db.add(record)
+    await db.commit()
+    await db.refresh(record)
+    return MediaOut.model_validate(record)
+
+
+@router.get("/{material_id}/media", response_model=MediaListOut)
+async def list_media(
+    material_id: str,
+    device: Device = Depends(get_current_device),
+    db: AsyncSession = Depends(get_db),
+) -> MediaListOut:
+    material = await _get_material(db, device.id, material_id)
+    if material is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Контент не найден")
+    rows = list((await db.scalars(
+        select(ContentMedia).where(ContentMedia.material_id == material_id)
+        .order_by(ContentMedia.created_at.asc())
+    )).all())
+    return MediaListOut(items=[MediaOut.model_validate(r) for r in rows])
+
+
+@router.get("/{material_id}/media/{media_id}")
+async def download_media(
+    material_id: str,
+    media_id: str,
+    device: Device = Depends(get_current_device),
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    record = await db.scalar(
+        select(ContentMedia).where(
+            ContentMedia.id == media_id,
+            ContentMedia.material_id == material_id,
+            ContentMedia.device_id == device.id,
+        )
+    )
+    if record is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Файл не найден")
+    path = MEDIA_DIR / record.storage_ref
+    if not path.is_file():
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Файл не найден в хранилище")
+    return FileResponse(path, media_type=record.mime_type, filename=record.name)
 
 
 @router.post("", response_model=ContentMaterialOut, status_code=status.HTTP_201_CREATED)
@@ -311,11 +447,14 @@ async def publish_material(
         pubs.append(pub)
     await db.flush()
 
+    # Медиа-файлы (обложка/галерея/PDF/фото) — загружаем один раз и передаём на площадку.
+    media_files = await _load_media_files(db, material.id)
+
     ok = 0
     for pub in pubs:
         try:
             publisher = social.get_publisher(pub.platform)
-            external_id = await publisher.publish(material, Platform(pub.platform))
+            external_id = await publisher.publish(material, Platform(pub.platform), media_files or None)
             pub.status = PublicationStatus.PUBLISHED.value
             pub.external_id = str(external_id)[:255] if external_id else None
             pub.published_at = utcnow()
@@ -360,10 +499,11 @@ async def retry_material(
     if not failed:
         raise HTTPException(status.HTTP_409_CONFLICT, "Нет неудачных публикаций для повтора")
 
+    media_files = await _load_media_files(db, material_id)
     for pub in failed:
         try:
             publisher = social.get_publisher(pub.platform)
-            external_id = await publisher.publish(material, Platform(pub.platform))
+            external_id = await publisher.publish(material, Platform(pub.platform), media_files or None)
             pub.status = PublicationStatus.PUBLISHED.value
             pub.external_id = str(external_id)[:255] if external_id else None
             pub.published_at = utcnow()

@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content_contract import validate_fields
 from app.models import (
     CalendarEvent,
     ContentMaterial,
@@ -51,7 +52,9 @@ SYSTEM_PROMPT = (
     "\n"
     "ТРИГГЕР «отправь на генерацию»:\n"
     "Когда пользователь напишет ТОЧНО фразу «отправь на генерацию» — вызови инструмент "
-    "create_content_for_approval с типом, заголовком и полным готовым текстом. "
+    "create_content_for_approval с типом, заголовком, полным готовым текстом и (если собрал) "
+    "тип-специфичными полями `fields`: для мероприятия — дата/время/место/регистрация; "
+    "для проекта — сроки; для структуры — должность; для новости — ссылка на видео, если есть. "
     "Заголовок сформулируй коротко сам. После вызова кратко подтверди: "
     "«Готово — отправил(а) на согласование».\n"
     "\n"
@@ -161,6 +164,16 @@ TOOLS: list[dict[str, Any]] = [
                     },
                     "title": {"type": "string", "description": "Короткий заголовок"},
                     "body": {"type": "string", "description": "Полный текст публикации"},
+                    "fields": {
+                        "type": "object",
+                        "description": (
+                            "Тип-специфичные поля для сайта (собраны в диалоге). "
+                            "Новость: vk_video_url, rutube_iframe. Мероприятие: start_date "
+                            "(ISO-8601), end_date, location, address, registration_deadline, "
+                            "max_participants, rutube_iframe. Проект: start_date (YYYY-MM-DD), "
+                            "end_date, is_active. Структура: member_type, position, website, order."
+                        ),
+                    },
                 },
                 "required": ["type", "title", "body"],
             },
@@ -407,6 +420,17 @@ async def _create_content(
     if not body:
         return "Ошибка: не указан текст публикации."
 
+    # Тип-специфичные поля: валидируем по контракту сайта (content_contract).
+    raw_fields = args.get("fields")
+    if raw_fields is None:
+        raw_fields = {}
+    elif not isinstance(raw_fields, dict):
+        raw_fields = {}
+    try:
+        fields = validate_fields(ctype, raw_fields).model_dump(mode="json", exclude_none=True)
+    except Exception as exc:  # noqa: BLE001 — невалидные поля → просим LLM поправить
+        return f"Ошибка в полях контента: {exc}. Исправь и вызови инструмент снова."
+
     material = ContentMaterial(
         device_id=device_id,
         type=ctype,
@@ -414,7 +438,7 @@ async def _create_content(
         title=title[:255],
         body=body,
         preview=None,
-        fields=None,
+        fields=fields or None,
         source="assistant",
     )
     db.add(material)

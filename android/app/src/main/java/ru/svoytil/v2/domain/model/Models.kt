@@ -100,6 +100,14 @@ data class Publication(
     val attemptCount: Int = 0,
 )
 
+data class ContentMedia(
+    val id: String,
+    val field: String,
+    val name: String,
+    val mimeType: String,
+    val size: Long,
+)
+
 // ---------- secrets (zero-knowledge) ----------
 data class KdfParams(
     val algorithm: String = "Argon2id",

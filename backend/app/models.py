@@ -5,7 +5,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -142,6 +142,24 @@ class Publication(Base):
     external_id: Mapped[str | None] = mapped_column(String(255))
     error: Mapped[str | None] = mapped_column(Text)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ContentMedia(Base):
+    """Медиа-файлы контента (обложка/галерея/PDF/фото) для публикации на сайт.
+
+    Храним НЕ шифрованные байты (в отличие от личных документов): эти файлы уходят
+    на публичный сайт. ``field`` — имя поля multipart из контракта (image/images/document/photo).
+    """
+    __tablename__ = "content_media"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid7)
+    material_id: Mapped[str] = mapped_column(ForeignKey("content_materials.id"), index=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    field: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(255))
+    mime_type: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    storage_ref: Mapped[str] = mapped_column(String(36))  # uuid файла на диске
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

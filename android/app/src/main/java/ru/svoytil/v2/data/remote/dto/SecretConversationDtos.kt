@@ -68,6 +68,23 @@ data class RenameFileRequestDto(
     val name: String,
 )
 
+// ===================== content-materials media =====================
+
+@Serializable
+data class ContentMediaDto(
+    val id: String,
+    val field: String,
+    val name: String,
+    @SerialName("mime_type") val mimeType: String,
+    val size: Long,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class ContentMediaListDto(
+    val items: List<ContentMediaDto>,
+)
+
 // ===================== assistant =====================
 
 @Serializable

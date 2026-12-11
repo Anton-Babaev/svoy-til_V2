@@ -107,6 +107,8 @@
     <string name="approval_approve">Одобрить</string>
     <string name="approval_reject">Отклонить</string>
     <string name="approval_undone">Отменено</string>
+    <string name="approval_add_photo">Добавить фото</string>
+    <string name="approval_photos">Фото</string>
 
     <!-- Публикация -->
     <string name="publication_status_pending">Ожидает публикации</string>

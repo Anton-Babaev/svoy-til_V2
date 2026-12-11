@@ -1,9 +1,14 @@
 package ru.svoytil.v2.data.repository
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import ru.svoytil.v2.data.local.SyncStates
 import ru.svoytil.v2.data.local.db.dao.ContentDao
 import ru.svoytil.v2.data.local.db.entity.ApprovalEntity
@@ -14,11 +19,13 @@ import ru.svoytil.v2.data.remote.dto.ApprovalRequestDto
 import ru.svoytil.v2.data.remote.dto.ContentMaterialCreateDto
 import ru.svoytil.v2.data.remote.dto.ContentMaterialOutDto
 import ru.svoytil.v2.data.remote.dto.ContentMaterialUpdateDto
+import ru.svoytil.v2.data.remote.dto.ContentMediaDto
 import ru.svoytil.v2.data.remote.dto.PublishRequestDto
 import ru.svoytil.v2.domain.model.Approval
 import ru.svoytil.v2.domain.model.ApprovalDecision
 import ru.svoytil.v2.domain.model.ContentMaterial
 import ru.svoytil.v2.domain.model.ContentMaterialType
+import ru.svoytil.v2.domain.model.ContentMedia
 import ru.svoytil.v2.domain.model.ContentStatus
 import ru.svoytil.v2.domain.model.DomainResult
 import ru.svoytil.v2.domain.model.Publication
@@ -170,6 +177,34 @@ class ContentRepositoryImpl @Inject constructor(
         return result.asUnit()
     }
 
+    override suspend fun uploadContentMedia(materialId: String, field: String, fileName: String, bytes: ByteArray, mime: String): DomainResult<Unit> {
+        val part = MultipartBody.Part.createFormData(
+            "file",
+            fileName,
+            bytes.toRequestBody(mime.toMediaType()),
+        )
+        val fieldBody = field.toRequestBody("text/plain".toMediaType())
+        return apiCall {
+            api.uploadContentMedia(
+                materialId = materialId,
+                field = fieldBody,
+                file = part,
+            )
+        }.asUnit()
+    }
+
+    override suspend fun listContentMedia(materialId: String): DomainResult<List<ContentMedia>> =
+        apiCall {
+            api.listContentMedia(materialId).items.map { it.toDomain() }
+        }
+
+    override suspend fun downloadContentMedia(materialId: String, mediaId: String): DomainResult<ByteArray> =
+        withContext(Dispatchers.IO) {
+            apiCall {
+                api.downloadContentMedia(materialId, mediaId).use { it.bytes() }
+            }
+        }
+
     override suspend fun sync(): DomainResult<Unit> =
         apiCall {
             val page = api.listMaterials(limit = 100)
@@ -199,5 +234,13 @@ class ContentRepositoryImpl @Inject constructor(
         status = runCatching { PublicationStatus.valueOf(status) }.getOrDefault(PublicationStatus.PENDING),
         externalPostId = externalId,
         publishedAt = publishedAt,
+    )
+
+    private fun ContentMediaDto.toDomain() = ContentMedia(
+        id = id,
+        field = field,
+        name = name,
+        mimeType = mimeType,
+        size = size,
     )
 }

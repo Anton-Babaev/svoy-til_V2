@@ -6,6 +6,7 @@ import ru.svoytil.v2.domain.model.Approval
 import ru.svoytil.v2.domain.model.CalendarEvent
 import ru.svoytil.v2.domain.model.Contact
 import ru.svoytil.v2.domain.model.ContentMaterial
+import ru.svoytil.v2.domain.model.ContentMedia
 import ru.svoytil.v2.domain.model.Conversation
 import ru.svoytil.v2.domain.model.Device
 import ru.svoytil.v2.domain.model.FeatureRequest
@@ -71,6 +72,9 @@ interface ContentRepository {
     suspend fun generateWithLlm(material: ContentMaterial): DomainResult<Unit>
     suspend fun decideApproval(materialId: String, decision: ru.svoytil.v2.domain.model.ApprovalDecision): DomainResult<Unit>
     suspend fun publish(materialId: String, platforms: List<ru.svoytil.v2.domain.model.PublicationPlatform>): DomainResult<Unit>
+    suspend fun uploadContentMedia(materialId: String, field: String, fileName: String, bytes: ByteArray, mime: String): DomainResult<Unit>
+    suspend fun listContentMedia(materialId: String): DomainResult<List<ContentMedia>>
+    suspend fun downloadContentMedia(materialId: String, mediaId: String): DomainResult<ByteArray>
     suspend fun sync(): DomainResult<Unit>
 }
 
