@@ -109,6 +109,7 @@
     <string name="approval_undone">Отменено</string>
     <string name="approval_add_photo">Добавить фото</string>
     <string name="approval_add_cover">Добавить обложку</string>
+    <string name="approval_cover">Обложка</string>
     <string name="approval_photos">Фото</string>
 
     <!-- Публикация -->

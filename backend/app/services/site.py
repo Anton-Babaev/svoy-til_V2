@@ -20,6 +20,22 @@ class SitePublishError(Exception):
 FileLike = tuple[str, bytes, str]  # (filename, content, content_type)
 FilesMap = dict[str, list[FileLike]] | None
 
+# Внутреннее имя медиа-поля → имя файлового поля на сайте (Django-модели).
+# У News обложка называется `news_images`, а не `image` (галерея остаётся `images`).
+SITE_FILE_FIELD_MAP: dict[str, dict[str, str]] = {
+    ContentType.NEWS.value: {"image": "news_images"},
+}
+
+
+def remap_file_fields(content_type: str, files: FilesMap) -> FilesMap:
+    """Переименовывает ключи медиа-полей под имена полей сайта (для данного типа)."""
+    if not files:
+        return None
+    mapping = SITE_FILE_FIELD_MAP.get(content_type)
+    if not mapping:
+        return files
+    return {mapping.get(field, field): items for field, items in files.items()}
+
 
 class SitePublisher:
     def __init__(self, base_url: str, api_key: str, timeout: float = 30.0) -> None:
@@ -97,6 +113,7 @@ class SitePublisher:
             raise SitePublishError(
                 f"Тип контента {material.type} нельзя публиковать на сайт"
             )
+        files = remap_file_fields(material.type, files)
         return await handler(material, files)
 
     # ---- типы контента ----

@@ -215,11 +215,23 @@ fun ApprovalScreen(
                                 Text(it, style = MaterialTheme.typography.bodyMedium)
                             }
 
-                            // Существующие фото материала (обложка "image" + галерея "images").
-                            val photos = state.media[material.id]
-                                .orEmpty()
-                                .filter { it.field == "image" || it.field == "images" }
-                            if (photos.isNotEmpty()) {
+                            // Медиа: сначала обложка (image), ниже — галерея (images).
+                            val allMedia = state.media[material.id].orEmpty()
+                            val cover = allMedia.filter { it.field == "image" }
+                            val gallery = allMedia.filter { it.field == "images" }
+                            if (cover.isNotEmpty()) {
+                                Text(
+                                    stringResource(R.string.approval_cover),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                MediaThumbnailsRow(
+                                    materialId = material.id,
+                                    media = cover,
+                                    downloadMedia = viewModel::downloadMedia,
+                                )
+                            }
+                            if (gallery.isNotEmpty()) {
                                 Text(
                                     stringResource(R.string.approval_photos),
                                     style = MaterialTheme.typography.labelMedium,
@@ -227,7 +239,7 @@ fun ApprovalScreen(
                                 )
                                 MediaThumbnailsRow(
                                     materialId = material.id,
-                                    media = photos,
+                                    media = gallery,
                                     downloadMedia = viewModel::downloadMedia,
                                 )
                             }

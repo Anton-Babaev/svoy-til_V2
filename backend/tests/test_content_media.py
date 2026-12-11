@@ -1,6 +1,8 @@
 """Тесты медиа-файлов контента и тип-специфичных полей (контракт сайта)."""
 import uuid
 
+from app.services.site import remap_file_fields
+
 
 def _create(client, headers, json):
     h = dict(headers)
@@ -77,3 +79,19 @@ async def test_event_fields_invalid_rejected(client, device_headers):
         {"type": "EVENT", "title": "Форум", "body": "Описание", "fields": {"location": "Москва"}},
     )
     assert resp.status_code == 422
+
+
+def test_remap_file_fields_news_cover():
+    files = {
+        "image": [("cover.jpg", b"x", "image/jpeg")],
+        "images": [("g1.jpg", b"y", "image/jpeg")],
+    }
+    remapped = remap_file_fields("NEWS", files)
+    assert "news_images" in remapped          # обложка → news_images
+    assert "image" not in remapped
+    assert "images" in remapped               # галерея без изменений
+
+
+def test_remap_file_fields_other_types_unchanged():
+    files = {"image": [("c.jpg", b"x", "image/jpeg")]}
+    assert remap_file_fields("EVENT", files)["image"] == files["image"]
