@@ -23,8 +23,8 @@ android {
         applicationId = "ru.svoytil.v2"
         minSdk = 29
         targetSdk = 35
-        versionCode = 46
-        versionName = "2.4.9"
+        versionCode = 47
+        versionName = "2.4.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 

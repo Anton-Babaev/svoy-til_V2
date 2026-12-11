@@ -117,8 +117,8 @@ class ApprovalViewModel @Inject constructor(
         }
     }
 
-    /** Читает выбранное изображение из системного URI и загружает его в галерею материала. */
-    fun addPhoto(materialId: String, uri: Uri) {
+    /** Читает выбранное изображение из системного URI и загружает его в поле `field` материала. */
+    fun addPhoto(materialId: String, uri: Uri, field: String) {
         viewModelScope.launch {
             val picked = withContext(Dispatchers.IO) {
                 runCatching {
@@ -134,16 +134,16 @@ class ApprovalViewModel @Inject constructor(
                 }.getOrNull()
             }
             if (picked != null && picked.bytes.isNotEmpty()) {
-                uploadPhoto(materialId, picked.bytes, picked.name, picked.mime)
+                uploadPhoto(materialId, picked.bytes, picked.name, picked.mime, field)
             }
         }
     }
 
-    /** Обёртка над репозиторием: загрузка фото в галерею материала (field="images"). */
-    suspend fun uploadPhoto(id: String, bytes: ByteArray, name: String, mime: String) {
+    /** Обёртка над репозиторием: загрузка фото в поле `field` материала (обложка/галерея). */
+    suspend fun uploadPhoto(id: String, bytes: ByteArray, name: String, mime: String, field: String) {
         contentRepository.uploadContentMedia(
             materialId = id,
-            field = "images",
+            field = field,
             fileName = name,
             bytes = bytes,
             mime = mime,
@@ -181,9 +181,10 @@ fun ApprovalScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var pendingPhotoMaterialId by remember { mutableStateOf<String?>(null) }
+    var pendingPhotoField by remember { mutableStateOf("images") }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         val materialId = pendingPhotoMaterialId
-        if (uri != null && materialId != null) viewModel.addPhoto(materialId, uri)
+        if (uri != null && materialId != null) viewModel.addPhoto(materialId, uri, pendingPhotoField)
         pendingPhotoMaterialId = null
     }
 
@@ -233,6 +234,16 @@ fun ApprovalScreen(
                             TextButton(
                                 onClick = {
                                     pendingPhotoMaterialId = material.id
+                                    pendingPhotoField = "image"
+                                    photoPicker.launch("image/*")
+                                },
+                            ) {
+                                Text(stringResource(R.string.approval_add_cover))
+                            }
+                            TextButton(
+                                onClick = {
+                                    pendingPhotoMaterialId = material.id
+                                    pendingPhotoField = "images"
                                     photoPicker.launch("image/*")
                                 },
                             ) {

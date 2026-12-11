@@ -377,7 +377,7 @@ fun ContentEditorScreen(
                 onValueChange = { viewModel.onIntent(ContentEditorIntent.TitleChanged(it)) },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.content_field_title)) },
-                singleLine = true,
+                minLines = 1,
             )
             OutlinedTextField(
                 value = state.preview,
