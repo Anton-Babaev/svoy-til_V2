@@ -38,3 +38,6 @@ Thumbs.db
 
 # CI: временно не пушим Ч PAT без scope workflow (07.12.2026)
 .github/workflows/ci.yml
+
+# Kotlin compiler daemon logs
+android/.kotlin/
